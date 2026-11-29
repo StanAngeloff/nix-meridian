@@ -1,7 +1,15 @@
 """The status bar's widgets while the navigator is open, in place of the window list: CPU use and memory.
 
-Read from /proc on the navigator's once-a-second wake, and handed to tmux as text with its style markup; tmux shows it
-at its status-interval (5 seconds, from tmux-sensible), so the figures change calmly rather than every second.
+Read from /proc on the navigator's once-a-second wake, over the last second as GNOME System Monitor's graphs are,
+and handed to tmux as text with its style markup.
+Setting the option redraws every client's bar at once (tmux 3.8, whatever the status-interval),
+so the bar is never more than about a second behind.
+
+The memory widget lights up while apps are stuck waiting for memory, as they are on a thrashing machine.
+Its CPU and memory figures can look ordinary then: the kernel moves memory out to swap and back,
+and every app that needs a page back waits for the disk.
+The share of the last second in which some task waited comes from the kernel's memory pressure counter,
+/proc/pressure/memory.
 """
 
 import time
@@ -18,9 +26,18 @@ VALUE_FG = "#9e9e9e"  # colour247, the status bar's text
 # A value above HOT_FRACTION turns white, not the amber or red that mean working and blocked for the Claude Code dots.
 HOT_FG = "#ffffff"
 HOT_FRACTION = 0.75
-# CPU use is averaged over this long, the status bar's own refresh interval.
-CPU_WINDOW_SECONDS = 5
+# CPU use and memory waiting are measured over this long.
+WINDOW_SECONDS = 1
 CPU_FIGURE_WIDTH = len("100%")
+# The memory widget is lit while some task waited for memory for this share of a second or more.
+# It stays lit for MEMORY_LIT_SECONDS after the last such second, so one quiet second in a thrash does not blink it,
+# then dimly lit until MEMORY_LINGER_SECONDS, so a freeze that has just ended still shows what it was.
+MEMORY_WAIT_LIT_SHARE = 0.10
+MEMORY_LIT_SECONDS = 3
+MEMORY_LINGER_SECONDS = 10
+MEMORY_LIT_BG = "#303030"
+MEMORY_LINGER_BG = "#202020"
+MEMORY_PRESSURE = "/proc/pressure/memory"
 # Swap in use is shown from this many GiB.
 SHOWN_SWAP_GIB = 0.1
 
@@ -54,25 +71,50 @@ def memory(meminfo: str) -> Memory:
     )
 
 
-class CpuMeter:
-    """CPU use over the last CPU_WINDOW_SECONDS, from samples of /proc/stat."""
+def memory_waiting(pressure: str) -> int:
+    """Microseconds since boot in which some task waited for memory: the total of /proc/pressure/memory's "some" line."""
+    some = pressure.splitlines()[0]
+    return int(some.rsplit("total=", 1)[1])
+
+
+class Meter:
+    """The share of one counter in another over the last WINDOW_SECONDS: busy jiffies in all jiffies for CPU use,
+    microseconds of memory waiting in elapsed microseconds for memory."""
 
     def __init__(self):
         self.samples: deque[tuple[float, int, int]] = deque()
 
-    def add(self, now: float, busy: int, total: int) -> None:
-        self.samples.append((now, busy, total))
-        # Keep the newest sample at least the window old, so the average always spans the whole window.
-        while len(self.samples) > 2 and now - self.samples[1][0] >= CPU_WINDOW_SECONDS:
+    def add(self, now: float, part: int, whole: int) -> None:
+        self.samples.append((now, part, whole))
+        # Keep the newest sample at least the window old, so the share always spans the whole window.
+        while len(self.samples) > 2 and now - self.samples[1][0] >= WINDOW_SECONDS:
             self.samples.popleft()
 
     def fraction(self) -> float | None:
         """None until there are two samples to compare."""
         if len(self.samples) < 2:
             return None
-        _, first_busy, first_total = self.samples[0]
-        _, last_busy, last_total = self.samples[-1]
-        return (last_busy - first_busy) / max(1, last_total - first_total)
+        _, first_part, first_whole = self.samples[0]
+        _, last_part, last_whole = self.samples[-1]
+        return (last_part - first_part) / max(1, last_whole - first_whole)
+
+
+class MemoryLight:
+    """Whether the memory widget is lit ("lit"), dimly lit after a stall ("linger") or plain ("")."""
+
+    def __init__(self):
+        # When the last second with enough memory waiting was seen.
+        self.waited_at: float | None = None
+
+    def update(self, now: float, waiting: float | None) -> str:
+        if waiting is not None and waiting >= MEMORY_WAIT_LIT_SHARE:
+            self.waited_at = now
+        if self.waited_at is None:
+            return ""
+        since = now - self.waited_at
+        if since < MEMORY_LIT_SECONDS:
+            return "lit"
+        return "linger" if since < MEMORY_LINGER_SECONDS else ""
 
 
 def value(fraction: float, text: str) -> str:
@@ -80,14 +122,17 @@ def value(fraction: float, text: str) -> str:
     return f"#[fg={colour}]{text}"
 
 
-def patch(content: str) -> str:
+def patch(content: str, background: str = PATCH_BG) -> str:
     """A widget on its patch; bg=default returns to the bar's own colour after it."""
-    return f"#[bg={PATCH_BG}] {content} #[bg=default]"
+    return f"#[bg={background}] {content} #[bg=default]"
 
 
-def status_text(cpu: float | None, used: Memory, profile: str = "") -> str:
-    """The widgets in tmux style markup: the Claude Code profile of the window on screen when it has one, the CPU
-    icon and use, then the memory icon and use, and swap when in use, each on its own patch.
+def status_text(
+    cpu: float | None, used: Memory, profile: str = "", light: str = ""
+) -> str:
+    """The widgets in tmux style markup, each on its own patch: the Claude Code profile of the window on screen,
+    when it has one, the CPU icon and use, then the memory icon and use, and swap when in use.
+    The memory patch is lit, its figure white, while apps wait for memory, and dimly lit for a while after (MemoryLight).
     """
     # The figure is right-aligned in the four cells of "100%", so the widget keeps its width and the figure ends in the
     # same column whatever the value; the widget's patch marks its edges.
@@ -95,23 +140,48 @@ def status_text(cpu: float | None, used: Memory, profile: str = "") -> str:
         cpu_text = f"#[fg={VALUE_FG}]" + "-%".rjust(CPU_FIGURE_WIDTH)
     else:
         cpu_text = value(cpu, f"{cpu * 100:.0f}%".rjust(CPU_FIGURE_WIDTH))
-    memory_text = value(used.used / used.total, f"{used.used:4.1f}/{used.total:.0f}G")
+    memory_fraction = 1.0 if light == "lit" else used.used / used.total
+    memory_text = value(memory_fraction, f"{used.used:4.1f}/{used.total:.0f}G")
     swap_text = (
         f"#[fg={ICON_FG}] +{used.swap:.1f}G swap" if used.swap >= SHOWN_SWAP_GIB else ""
     )
-    widgets = [
-        f"#[fg={ICON_FG}]{CPU_ICON} {cpu_text}",
-        f"#[fg={ICON_FG}]{MEMORY_ICON} {memory_text}{swap_text}",
+    memory_background = {"lit": MEMORY_LIT_BG, "linger": MEMORY_LINGER_BG}.get(
+        light, PATCH_BG
+    )
+    patches = [
+        patch(f"#[fg={ICON_FG}]{CPU_ICON} {cpu_text}"),
+        patch(
+            f"#[fg={ICON_FG}]{MEMORY_ICON} {memory_text}{swap_text}", memory_background
+        ),
     ]
     if profile:
-        widgets.insert(0, f"#[fg={ICON_FG}]{PROFILE_ICON} #[fg={VALUE_FG}]{profile}")
-    return " ".join(patch(widget) for widget in widgets)
+        patches.insert(
+            0, patch(f"#[fg={ICON_FG}]{PROFILE_ICON} #[fg={VALUE_FG}]{profile}")
+        )
+    return " ".join(patches)
 
 
-def read(meter: CpuMeter, profile: str = "", now: float | None = None) -> str:
-    """Samples /proc once more and returns the widgets' text."""
-    with open("/proc/stat") as handle:
-        busy, total = cpu_times(handle.read())
-    meter.add(time.monotonic() if now is None else now, busy, total)
-    with open("/proc/meminfo") as handle:
-        return status_text(meter.fraction(), memory(handle.read()), profile)
+class Sampler:
+    """What the widgets keep between the navigator's wakes: CPU use, memory waiting and the memory light."""
+
+    def __init__(self):
+        self.cpu = Meter()
+        self.waiting = Meter()
+        self.light = MemoryLight()
+
+    def read(self, profile: str = "", now: float | None = None) -> str:
+        """Samples /proc once more and returns the widgets' text."""
+        now = time.monotonic() if now is None else now
+        with open("/proc/stat") as handle:
+            busy, total = cpu_times(handle.read())
+        self.cpu.add(now, busy, total)
+        try:
+            with open(MEMORY_PRESSURE) as handle:
+                self.waiting.add(now, memory_waiting(handle.read()), round(now * 1e6))
+        except OSError:
+            pass  # a kernel without pressure stall information: the memory widget is never lit
+        light = self.light.update(now, self.waiting.fraction())
+        with open("/proc/meminfo") as handle:
+            return status_text(
+                self.cpu.fraction(), memory(handle.read()), profile, light
+            )

@@ -58,7 +58,7 @@ def run() -> None:
     own_pane = os.environ["TMUX_PANE"]
     home = os.path.expanduser("~")
     cursor = keys.Cursor()
-    cpu_meter = widgets.CpuMeter()
+    sampler = widgets.Sampler()
     link_rules = links.load()
     scanner = agents.Scanner(home)
     linger = number_option(DONE_SECONDS, DONE_SECONDS_DEFAULT)
@@ -88,7 +88,7 @@ def run() -> None:
         # profile changes, as a window switch should not wait for the bar's own 5-second refresh.
         open_window = snapshot.pane_windows.get(own_pane, "")
         profile = window_profile(snapshot, open_window)
-        widget_text = widgets.read(cpu_meter, profile)
+        widget_text = sampler.read(profile)
         if widget_text != shown_widgets:
             tmux("set", "-g", WIDGETS, widget_text)
             if not shown_widgets or profile != shown_profile:
