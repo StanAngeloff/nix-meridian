@@ -285,6 +285,32 @@ def arrive(window_id: str = "", session: str = "") -> None:
             focus_content(window, install(window))
 
 
+def reap() -> None:
+    """Closes every window left with only its column, whatever took its last other pane.
+
+    A join-pane, move-pane or break-pane, or a kill-pane aimed at a window not on screen, leaves one behind,
+    which the hooks for a closed pane in tmux.navigator.conf miss.
+    The navigator leaves such a window out, while Ctrl+Tab still goes there and finds no pane to focus.
+    """
+    with lock():
+        if not is_open():
+            return
+        windows = model.stranded(
+            panes(
+                ["-a"],
+                f"#{{window_id}}{SEPARATOR}#{{pane_id}}{SEPARATOR}#{{pane_start_command}}",
+            )
+        )
+        for window_id in windows:
+            try:
+                tmux("kill-window", "-t", window_id)
+            except TmuxError:
+                pass  # closed meanwhile
+    if windows:
+        # A window on screen may have been one of them, and may have held the navigator.
+        arrive()
+
+
 def resized(window_id: str) -> None:
     """A window crossed the minimum width: narrow, it loses its column; wide again, it gets it back."""
     with lock():

@@ -261,5 +261,28 @@ class ParseTest(unittest.TestCase):
         self.assertEqual([p.path for p in panes], ["~", HOME + "-other/x"])
 
 
+class StrandedTest(unittest.TestCase):
+    def test_a_window_whose_only_pane_is_its_column(self):
+        panes = [
+            ["@1", "%1", PLACEHOLDER],
+            ["@2", "%2", NAVIGATOR],
+            ["@3", "%3", PLACEHOLDER],
+            ["@3", "%4", ""],
+            ["@4", "%5", ""],
+        ]
+        self.assertEqual(model.stranded(panes), ["@1", "@2"])
+
+    def test_a_window_in_two_sessions_counts_its_panes_once(self):
+        panes = [
+            ["@1", "%1", PLACEHOLDER],
+            ["@1", "%1", PLACEHOLDER],
+            ["@2", "%2", PLACEHOLDER],
+            ["@2", "%3", ""],
+            ["@2", "%2", PLACEHOLDER],
+            ["@2", "%3", ""],
+        ]
+        self.assertEqual(model.stranded(panes), ["@1"])
+
+
 if __name__ == "__main__":
     unittest.main()

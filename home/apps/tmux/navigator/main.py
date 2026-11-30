@@ -4,6 +4,7 @@ tmux-navigator pane                              the navigator itself, run in it
 tmux-navigator toggle <pane> <client> <session>  prefix Tab, pressed in <pane>
 tmux-navigator arrive [<window> [<session>]]     a window came on screen without the navigator; all, without one
 tmux-navigator resized <window>                  a window crossed the minimum width
+tmux-navigator reap                              closes every window left with only its column
 tmux-navigator close
 tmux-navigator pick <session>                    the phone hub's list for <session>; prints what was picked
 tmux-navigator arrange <pane>                    prefix Space, pressed in <pane>: the window's next even layout
@@ -19,6 +20,7 @@ COMMANDS = {
     "toggle": ("control", "toggle", 3, 3),
     "arrive": ("control", "arrive", 0, 2),
     "resized": ("control", "resized", 1, 1),
+    "reap": ("control", "reap", 0, 0),
     "close": ("control", "close", 0, 0),
     "pick": ("pick", "main", 1, 1),
     "arrange": ("control", "arrange", 1, 1),

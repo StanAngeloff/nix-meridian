@@ -173,6 +173,21 @@ def is_column(start_command: str) -> bool:
     return COLUMN_MARKER in start_command
 
 
+def stranded(panes: list[list[str]]) -> list[str]:
+    """The windows whose only pane is their column, from each pane's window ID, pane ID and start command.
+
+    list-panes -a lists a window once for every session it is in, so each pane counts once.
+    """
+    windows: dict[str, dict[str, str]] = {}
+    for window_id, pane_id, start_command in panes:
+        windows.setdefault(window_id, {})[pane_id] = start_command
+    return [
+        window_id
+        for window_id, start_commands in windows.items()
+        if len(start_commands) == 1 and is_column(*start_commands.values())
+    ]
+
+
 def parse(text: str, home: str) -> Snapshot:
     """Every window of every session, once per session group and under the group's name.
 
