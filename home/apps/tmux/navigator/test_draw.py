@@ -115,6 +115,10 @@ class IconTest(unittest.TestCase):
         self.assertEqual(draw.icon(board, on_cyan=False)[0], draw.ROLE_ICONS["issues"])
         self.assertEqual(draw.icon(Pane("%8", "zsh", "~"), False)[0], draw.SHELL_ICON)
 
+    def test_a_review_picker_gets_the_pull_request_icon(self):
+        picker = Pane("%9", "bash", "~", role="review")
+        self.assertEqual(draw.icon(picker, on_cyan=False)[0], "\uf407")
+
     def test_a_nested_tmux_gets_the_tmux_icon_and_label(self):
         nested = Pane("%7", "bash", "~/work", role="tmux")
         self.assertEqual(draw.icon(nested, on_cyan=False)[0], draw.ROLE_ICONS["tmux"])

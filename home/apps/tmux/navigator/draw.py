@@ -88,8 +88,9 @@ REPOSITORY_ICON = (
 # A window's title keeps at least this many cells; its repository gives way first, and goes when even this is short.
 TITLE_MIN_WIDTH = 10
 # Icons by Pane.role: a ticket for the issue board, one cell wide like the rest, where an emoji ticket would take
-# two cells in tmux (U+1F3AB) or possibly in Ghostty (U+1F39F, which tmux counts as one); tmux's own for a nested tmux.
-ROLE_ICONS = {"issues": "\uf145", "tmux": "\uebc8"}
+# two cells in tmux (U+1F3AB) or possibly in Ghostty (U+1F39F, which tmux counts as one); tmux's own for a nested tmux;
+# a pull request (nf-oct-git_pull_request) for a review request's picker.
+ROLE_ICONS = {"issues": "\uf145", "tmux": "\uebc8", "review": "\uf407"}
 
 
 @dataclass(frozen=True)

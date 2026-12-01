@@ -39,6 +39,7 @@ FIELDS = [
     "pane_start_command",
     "pane_floating_flag",
     "@issues-board",
+    "@review-request",
     "pane_pid",
     "window_layout",
     "pane_last",
@@ -89,8 +90,9 @@ class Pane:
     state: str = ""  # blocked, working, unread or read while Claude Code runs here
     active: bool = False
     # What the pane is when its foreground program does not say: "issues" for the issue board that prefix C-i opens,
-    # known by the option issues-toggle.sh sets on it; "tmux" for a pane attached to a tmux of its own, which
-    # pane.read_snapshot finds among its processes.
+    # known by the option issues-toggle.sh sets on it; "review" for the picker of a review request in the inbox,
+    # known by the @review-request option it sets (home/apps/claude-code/reviews/picker.py);
+    # "tmux" for a pane attached to a tmux of its own, which pane.read_snapshot finds among its processes.
     role: str = ""
     pid: str = ""  # #{pane_pid}, the process tmux started in the pane
     # The group the pane is in, numbered within its window from 1; 0 on its own (layout.py).
@@ -99,6 +101,9 @@ class Pane:
     branches: list[Branch] = field(
         default_factory=list
     )  # a Claude Code pane's, which agents.Scanner adds
+    request: str = (
+        ""  # a review picker's pull request, owner/name#number (@review-request)
+    )
 
     @property
     def label(self) -> str:
@@ -106,6 +111,8 @@ class Pane:
             return claude_task(self.title)
         if self.role == "issues":
             return "issue board"
+        if self.role == "review":
+            return f"review request #{self.request.rpartition('#')[2]}"
         if self.role == "tmux":
             return f"tmux  {self.path}"
         return f"{self.command}  {self.path}"
@@ -224,6 +231,7 @@ def parse(text: str, home: str) -> Snapshot:
             start_command,
             floating,
             issues_board,
+            review_request,
             pid,
             window_layout,
             last,
@@ -252,9 +260,10 @@ def parse(text: str, home: str) -> Snapshot:
         if path == home or path.startswith(home + "/"):
             path = "~" + path[len(home) :]
         state = VERDICT_STATES.get(verdict, "")
-        role = "issues" if issues_board == "1" else ""
+        role = "issues" if issues_board == "1" else "review" if review_request else ""
         pane = Pane(pane_id, command, path, title, state, active == "1", role, pid)
         pane.last = last == "1"
+        pane.request = review_request
         session.windows[-1].panes.append(pane)
     for session in sessions.values():
         for window in session.windows:
