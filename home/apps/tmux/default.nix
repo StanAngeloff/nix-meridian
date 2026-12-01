@@ -120,6 +120,11 @@ let
     links = import ../claude-code/footer-links.nix;
   };
 
+  # The windows that want attention, under the default session's "-- Inbox --" header; see inbox/inbox.sh.
+  inbox = pkgs.callPackage ./inbox/package.nix {
+    navigatorPlaceholder = "${navigator}/bin/tmux-navigator-placeholder";
+  };
+
   # Cleans what the copy bindings in tmux.conf copy in a Claude Code pane.
   claudeCopy = pkgs.callPackage ./claude-copy/package.nix { };
 
@@ -247,4 +252,7 @@ in
   };
 
   home.checks = [ paneMenuCheck ];
+
+  # On PATH for whatever opens windows in the inbox, such as the Claude Code jobs' services.
+  home.packages = [ inbox ];
 }

@@ -65,11 +65,8 @@ let
   baseModel = "claude-opus-5-5[1m]";
   # The command every bubbled session starts through. See cc/package.nix.
   claude-cc = pkgs.callPackage ./cc/package.nix { inherit claude-bubble bubbleSettings baseModel; };
-  # `cc jobs`: runs and resumes the headless sessions nix-meridian.claude.jobs declares. See jobs/default.nix.
-  claude-jobs = pkgs.callPackage ./jobs/package.nix {
-    # The usage tray's artwork, so a job's notifications show Claude's starburst.
-    icon = ./usage-tray/icons/claude-symbolic.svg;
-  };
+  # `cc jobs`: runs and resumes the sessions nix-meridian.claude.jobs declares. See jobs/default.nix.
+  claude-jobs = pkgs.callPackage ./jobs/package.nix { };
 in
 {
   imports = [
@@ -91,7 +88,7 @@ in
     })
     ./mcp.nix
     (import ./notifications.nix { inherit claude-away; })
-    (import ./jobs { inherit claude-jobs; }) # scheduled headless sessions
+    (import ./jobs { inherit claude-jobs; }) # scheduled sessions, opened in the tmux inbox
     (import ./remote { inherit claude-cc; }) # phone remote access
     ./skills
   ];

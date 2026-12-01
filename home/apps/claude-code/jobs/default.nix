@@ -1,5 +1,6 @@
-# A job is a Claude Code prompt that runs headless in a directory whenever one of its triggers fires.
-# Each job gets a systemd user service that runs it once through claude-jobs (./jobs.sh), plus one unit per trigger.
+# A job is a Claude Code prompt that starts in a directory whenever one of its triggers fires,
+# as an interactive session in a window of the tmux inbox (home/apps/tmux/inbox).
+# Each job gets a systemd user service that opens one run through claude-jobs (./jobs.sh), plus one unit per trigger.
 # Every file in ./entries declares one job under nix-meridian.claude.jobs, named for the file.
 { claude-jobs }:
 {
@@ -11,6 +12,7 @@
 let
   inherit (lib) mkOption types;
   jobs = config.nix-meridian.claude.jobs;
+  tmuxDefaultSession = import ../../../../modules/lib/tmux-default-session.nix { inherit pkgs; };
 
   scheduleTrigger = types.submodule {
     options = {
@@ -38,25 +40,13 @@ let
       prompt = mkOption {
         type = types.nonEmptyStr;
         example = "/stans-additions:prepare-standup Write the finished sheet to {{output}}";
-        description = "The prompt the session runs headless. A slash command runs that command or skill. {{output}} stands for the run's output file.";
+        description = "The prompt the session starts with. A slash command runs that command or skill. {{output}} stands for the run's output file.";
       };
       output = mkOption {
         type = types.nullOr (types.strMatching "/.*");
         default = null;
         example = "/data/tmp/cosuno/standups/{{run}}.md";
-        description = "A file the session must write for an attempt to succeed, with {{run}} standing for the run's stamp. It must lie where the session's bubble can write. null judges an attempt by its exit and its final message alone.";
-      };
-      retry = {
-        attempts = mkOption {
-          type = types.ints.positive;
-          default = 1;
-          description = "How many times a run is attempted before it counts as failed.";
-        };
-        delay = mkOption {
-          type = types.str;
-          default = "1min";
-          description = "The wait before the second attempt, as a systemd time span. Each later wait doubles the one before it.";
-        };
+        description = "A file the prompt names as {{output}}, with {{run}} standing for the run's stamp. Its directory is made before the session starts. It must lie where the session's bubble can write.";
       };
       session = {
         cwd = mkOption {
@@ -72,11 +62,6 @@ let
           type = types.str;
           default = "x-";
           description = "The start of the session name, which reads <prefix><job>-<run>. An .envrc can require session names to match a pattern.";
-        };
-        timeout = mkOption {
-          type = types.str;
-          default = "1h";
-          description = "How long one attempt may take, as a systemd time span. An attempt that takes longer is stopped and counts as failed.";
         };
       };
     };
@@ -97,15 +82,11 @@ let
           triggers.schedule = lib.mapNullable (schedule: {
             inherit (schedule) at maximum-drift;
           }) job.triggers.schedule;
-          retry = {
-            inherit (job.retry) attempts delay;
-          };
           session = {
             inherit (job.session)
               cwd
               profile
               prefix
-              timeout
               ;
           };
         };
@@ -129,19 +110,13 @@ let
           systemd-analyze calendar "$expression" >/dev/null || fail "systemd-analyze cannot parse '$expression'"
         done
 
-        delay=$(seconds "$(jq -r '.retry.delay' "$jobPath")") || exit 1
-        timeout=$(seconds "$(jq -r '.session.timeout' "$jobPath")") || exit 1
         drift=$(jq -r '.triggers.schedule["maximum-drift"] // empty' "$jobPath")
         if [ -n "$drift" ]; then
           drift=$(seconds "$drift") || exit 1
+          jq --argjson drift "$drift" '.triggers.schedule["maximum-drift-seconds"] = $drift' "$jobPath" >"$out"
         else
-          drift=null
+          cp "$jobPath" "$out"
         fi
-        jq --argjson delay "$delay" --argjson timeout "$timeout" --argjson drift "$drift" '
-          .retry["delay-seconds"] = $delay
-          | .session["timeout-seconds"] = $timeout
-          | if $drift == null then . else .triggers.schedule["maximum-drift-seconds"] = $drift end
-        ' "$jobPath" >"$out"
       '';
 
   scheduledJobs = lib.filterAttrs (_: job: job.triggers.schedule != null) jobs;
@@ -150,7 +125,7 @@ in
   options.nix-meridian.claude.jobs = mkOption {
     type = types.attrsOf jobType;
     default = { };
-    description = "Claude Code sessions that run headless on their own, by job name. `cc jobs run <job>` starts one by hand. `cc jobs resume <job>` reopens its latest run.";
+    description = "Claude Code sessions that start on their own in the tmux inbox, by job name. `cc jobs run <job>` starts one by hand. `cc jobs resume <job>` reopens its latest run.";
   };
 
   config = {
@@ -168,24 +143,22 @@ in
       message = "nix-meridian.claude.jobs.${name}: set a trigger, such as triggers.schedule";
     }) jobs;
 
-    # The desktop entry the job notifications name, installed where GNOME looks for applications.
-    home.packages = [ claude-jobs.desktopItem ];
-
     systemd.user.services = lib.mapAttrs' (
       name: job:
       lib.nameValuePair "claude-job-${name}" {
         Unit.Description = "Claude Code job ${name}";
         Service = {
           Type = "oneshot";
+          # A tmux server started here takes this unit's environment, which every pane inherits.
+          # claude-jobs' own PATH starts with its tools, so the server is started before it runs.
+          ExecStartPre = lib.getExe tmuxDefaultSession;
           ExecStart = "${lib.getExe claude-jobs} execute ${jobFile name job}";
-          # claude-jobs finds claude-cc in the profile. The session also runs the profile's tools (python3, git, gh, jq)
-          # inside the bubble. So PATH names the profile rather than leaving the run with whatever the user manager inherited.
+          # claude-jobs finds claude-cc and tmux-inbox in the profile, rather than whatever PATH the user manager inherited.
+          # The tmux socket lies where the shell profile's TMUX_TMPDIR puts it, which a unit does not read.
           Environment = [
             "PATH=/run/wrappers/bin:${config.home.profileDirectory}/bin:/run/current-system/sw/bin"
-          ];
-          # claude-jobs limits each attempt to session.timeout. A limit on the whole service would have to cover every
-          # attempt and every wait between them.
-          TimeoutStartSec = "infinity";
+          ]
+          ++ lib.optional config.programs.tmux.secureSocket "TMUX_TMPDIR=%t";
         };
       }
     ) jobs;
