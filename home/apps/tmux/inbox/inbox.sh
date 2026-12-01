@@ -7,12 +7,15 @@
 #   tmux-inbox run <command> [<argument>...]
 #       What an inbox window runs: the command, then nothing when it succeeds, which closes the window,
 #       or a login shell in its place when it fails, so what it printed last stays on screen.
+#       When the window was the last one under the header, the header goes with it.
 #
 # The tools are called by store path rather than put on PATH: a tmux server this script has to start takes its environment,
 # and every pane inherits it (modules/lib/tmux-default-session.nix).
 
 tmux=@tmux@
 session=default
+# Held while the header is found or made and a window placed under it, or the header closed: add and run share it.
+lock_file="${TMUX_TMPDIR:-/tmp}/tmux-inbox-$UID.lock"
 
 die() {
 	printf 'tmux-inbox: %s\n' "$1" >&2
@@ -67,7 +70,6 @@ add() {
 	[[ -d "$directory_path" ]] || die "no directory $directory_path"
 
 	# Jobs that fire together would otherwise each find no header and make one apiece.
-	local lock_file="${TMUX_TMPDIR:-/tmp}/tmux-inbox-$UID.lock"
 	exec {lock}>"$lock_file"
 	@flock@ -w 30 "$lock" || die "another tmux-inbox add has held $lock_file for 30 seconds"
 
@@ -92,14 +94,52 @@ add() {
 	printf '%s\n' "$window_id"
 }
 
-run() {
-	local exit_code=0
-	"$@" || exit_code=$?
-	if ((exit_code == 0)); then
-		exit 0
+# Closes the inbox's header when the window $1, about to close, is the last one under it:
+# the inbox comes and goes with what arrives in it.
+# Only a header that is still an empty section goes, so a shell put to work in it stays.
+close_header() {
+	local window_id=$1 lock id title header_id='' found=0 others=0
+	exec {lock}>"$lock_file" || return 0
+	# A tmux-inbox add making or filling the header meanwhile would otherwise lose it.
+	@flock@ -w 5 "$lock" || return 0
+	while IFS=' ' read -r id title; do
+		if [[ -z "$header_id" ]]; then
+			if [[ "${title,,}" == inbox ]]; then
+				header_id=$id
+			fi
+			continue
+		fi
+		# The next header ends the inbox's section.
+		if [[ -n "$title" ]]; then
+			break
+		fi
+		if [[ "$id" == "$window_id" ]]; then
+			found=1
+		else
+			others=$((others + 1))
+		fi
+	done < <("$tmux" list-windows -t "=$session" -F '#{window_id} #{E:@navigator-section}' 2>/dev/null)
+	if ((found == 1 && others == 0)) &&
+		[[ "$("$tmux" display -p -t "$header_id" '#{E:@navigator-section-empty}' 2>/dev/null)" == 1 ]]; then
+		"$tmux" kill-window -t "$header_id" 2>/dev/null || true
 	fi
-	printf '\nThe window'\''s command exited with status %s, so a shell takes its place.\n' "$exit_code" >&2
-	exec "${SHELL:-/bin/sh}" -l
+}
+
+run() {
+	local window_id='' exit_code=0
+	# Read now: once the window has gone, display -p answers for whichever pane is current instead.
+	if [[ -n "${TMUX_PANE:-}" ]]; then
+		window_id=$("$tmux" display -p -t "$TMUX_PANE" '#{window_id}' 2>/dev/null) || window_id=''
+	fi
+	"$@" || exit_code=$?
+	if ((exit_code != 0)); then
+		printf '\nThe window'\''s command exited with status %s, so a shell takes its place.\n' "$exit_code" >&2
+		"${SHELL:-/bin/sh}" -l || true
+	fi
+	# This window closes as run returns, whether its command succeeded or the shell after a failure was left.
+	if [[ -n "$window_id" ]]; then
+		close_header "$window_id"
+	fi
 }
 
 case "${1:-}" in
