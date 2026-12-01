@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import sessions
@@ -92,6 +93,27 @@ class FindTest(unittest.TestCase):
         record = {"sessionId": "ggg", "name": "x-review-pr-123"}
         (self.claude / "sessions" / "999999999.json").write_text(json.dumps(record))
         self.assertEqual(sessions.find(self.claude, "x-review-pr-123", RG), [])
+
+    def test_narrowed_to_a_checkouts_projects_and_to_recent_transcripts(self):
+        other = self.claude / "projects" / "-srv-code-other"
+        other.mkdir()
+        self.transcript("mine", "x-review-pr-123")
+        self.transcript("theirs", "x-review-pr-123", project=other)
+        prefix = sessions.project_prefix("/srv/code/webapp/")
+        self.assertEqual(prefix, "-srv-code-webapp")
+        narrowed = sessions.find(self.claude, "x-review-pr-123", RG, prefix=prefix)
+        self.assertEqual([s.id for s in narrowed], ["mine"])
+        later = sessions.find(self.claude, "x-review-pr-123", RG, since=4_000_000_000)
+        self.assertEqual(later, [])
+
+    def test_many_transcripts_go_to_ripgrep_in_batches(self):
+        for index in range(5):
+            self.transcript(f"s{index}", "x-review-pr-123")
+        with mock.patch.object(sessions, "BATCH", 2):
+            found = sessions.find(self.claude, "x-review-pr-123", RG)
+        self.assertEqual(
+            sorted(s.id for s in found), [f"s{index}" for index in range(5)]
+        )
 
     def test_latest_is_the_one_active_last(self):
         old = self.transcript("hhh", "x-review-pr-123")

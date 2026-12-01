@@ -23,7 +23,8 @@ def row(
     start="",
     floating="0",
     issues_board="",
-    review_request="",
+    inbox_item="",
+    inbox_icon="",
     pid="100",
     layout="",
     last="0",
@@ -35,7 +36,8 @@ def row(
         start,
         floating,
         issues_board,
-        review_request,
+        inbox_item,
+        inbox_icon,
         pid,
         layout,
         last,
@@ -200,11 +202,17 @@ class ParseTest(unittest.TestCase):
         self.assertEqual([p.role for p in window.panes], ["", "issues"])
         self.assertEqual(window.panes[1].label, "issue board")
 
-    def test_a_review_picker_is_named_for_its_pull_request(self):
-        text = row(pane="%3", command="bash", review_request="acme/webapp#123")
+    def test_an_inbox_screen_is_named_by_its_item(self):
+        text = row(
+            pane="%3",
+            command="bash",
+            inbox_item="review request #123",
+            inbox_icon="pull-request",
+        )
         (window,) = model.parse(text, HOME).sessions[0].windows
-        self.assertEqual(window.panes[0].role, "review")
+        self.assertEqual(window.panes[0].role, "inbox")
         self.assertEqual(window.panes[0].label, "review request #123")
+        self.assertEqual(window.panes[0].inbox_icon, "pull-request")
 
     def test_floating_panes_are_left_out(self):
         text = "\n".join([row(pane="%1"), row(pane="%2", command="tig", floating="1")])

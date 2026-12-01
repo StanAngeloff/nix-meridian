@@ -9,8 +9,10 @@ A name with a suffix is the same session, as cc cuts a session name for its wind
 x-review-pr-123#2 counts as x-review-pr-123, and x-review-pr-1230 does not.
 """
 
+import glob
 import json
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -18,6 +20,8 @@ from pathlib import Path
 
 # Where cc cuts a session name for its window name (_claude_window_session_name in ../initialize.zsh).
 SUFFIX_MARKS = "+/@#.!?"
+# Transcripts handed to one ripgrep run.
+BATCH = 1000
 
 
 @dataclass(frozen=True)
@@ -80,50 +84,73 @@ def transcript_name(path: Path) -> str:
     return name
 
 
-def past_sessions(claude_path: Path, name: str, rg: str) -> list[Session]:
-    """Sessions whose transcript ever carried that name, by ripgrep over every project, as there are thousands."""
-    projects = claude_path / "projects"
-    found = subprocess.run(
-        [
-            rg,
-            "--files-with-matches",
-            "--fixed-strings",
-            "--no-ignore",
-            "--hidden",
-            "--max-depth",
-            "2",
-        ]
-        + ["--glob", "*.jsonl", "--regexp", f'"customTitle":"{name}', str(projects)],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    if found.returncode not in (0, 1):
-        raise RuntimeError(f"rg failed: {found.stderr.strip()}")
+def project_prefix(checkout: str) -> str:
+    """The start of the project folder names Claude Code gives sessions in the checkout and in its worktrees:
+    the path with every character but a letter or digit made a hyphen, so /srv/code/webapp is -srv-code-webapp.
+    """
+    return re.sub(r"[^A-Za-z0-9]", "-", checkout.rstrip("/"))
+
+
+def transcripts(claude_path: Path, prefix: str, since: float | None) -> list[Path]:
+    """The transcripts of the projects whose folder name starts with prefix, written at or after since if it is given.
+    Sub-agents' transcripts lie a folder deeper and are not listed."""
+    found = []
+    for project in (claude_path / "projects").glob(f"{glob.escape(prefix)}*"):
+        for transcript in project.glob("*.jsonl"):
+            try:
+                if since is None or transcript.stat().st_mtime >= since:
+                    found.append(transcript)
+            except OSError:
+                continue
+    return found
+
+
+def past_sessions(
+    claude_path: Path, name: str, rg: str, prefix: str = "", since: float | None = None
+) -> list[Session]:
+    """Sessions whose transcript ever carried that name, found by ripgrep, as there are thousands of transcripts:
+    only in the projects whose folder name starts with prefix, every project when it is empty,
+    and only among the transcripts written at or after since when it is given."""
+    paths = transcripts(claude_path, prefix, since)
+    matches = []
+    # In batches, so thousands of transcripts never run past the length a command line may have.
+    for start in range(0, len(paths), BATCH):
+        found = subprocess.run(
+            [rg, "--files-with-matches", "--fixed-strings", "--no-ignore", "--hidden"]
+            + ["--regexp", f'"customTitle":"{name}', "--"]
+            + [str(path) for path in paths[start : start + BATCH]],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if found.returncode not in (0, 1):
+            raise RuntimeError(f"rg failed: {found.stderr.strip()}")
+        matches += found.stdout.splitlines()
     sessions = []
-    for line in found.stdout.splitlines():
+    for line in matches:
         path = Path(line)
-        current = transcript_name(path)
+        try:
+            current = transcript_name(path)
+            active_at = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+        except OSError:
+            continue
         if not same_name(current, name):
             continue
         sessions.append(
-            Session(
-                id=path.stem,
-                name=current,
-                live=False,
-                active_at=datetime.fromtimestamp(path.stat().st_mtime, timezone.utc),
-            )
+            Session(id=path.stem, name=current, live=False, active_at=active_at)
         )
     return sessions
 
 
-def find(claude_path: Path, name: str, rg: str) -> list[Session]:
-    """Every session by that name, a running one before its own transcript."""
+def find(
+    claude_path: Path, name: str, rg: str, prefix: str = "", since: float | None = None
+) -> list[Session]:
+    """Every session by that name, a running one before its own transcript (see past_sessions for prefix and since)."""
     live = live_sessions(claude_path, name)
     running = {session.id for session in live}
     return live + [
         session
-        for session in past_sessions(claude_path, name, rg)
+        for session in past_sessions(claude_path, name, rg, prefix, since)
         if session.id not in running
     ]
 

@@ -47,13 +47,19 @@ let
         description = "Reach cc sessions from the phone over Tailscale (setup)";
       }
       {
-        name = "jobs";
-        handler = lib.getExe claude-jobs;
-        description = "Start a scheduled Claude Code job now or resume its latest run (run, resume)";
+        name = "inbox";
+        handler = lib.getExe cc-inbox;
+        description = "Poll an inbox routine now or resume the session of an item (run, resume)";
       }
     ];
     # Each profile's OAuth client metadata document lives on this repository's gh-pages branch; `make switch` publishes them.
     profilesOAuthClientsBaseUrl = "https://meridian.angeloff.name";
+  };
+  # `cc inbox`: claude-inbox's commands (inbox/main.py), such as `cc inbox run reviews`.
+  # claude-inbox comes from the profile: it is built with the bubble's notification, so the bubble cannot name its path.
+  cc-inbox = pkgs.writeShellApplication {
+    name = "cc-inbox";
+    text = ''exec claude-inbox "$@"'';
   };
   # The bubble's PreToolUse arbiter; see arbiter/claude-arbiter.sh.
   claude-arbiter = pkgs.callPackage ./arbiter/package.nix { };
@@ -67,8 +73,6 @@ let
   baseModel = "claude-opus-5-5[1m]";
   # The command every bubbled session starts through. See cc/package.nix.
   claude-cc = pkgs.callPackage ./cc/package.nix { inherit claude-bubble bubbleSettings baseModel; };
-  # `cc jobs`: runs and resumes the sessions nix-meridian.claude.jobs declares. See jobs/default.nix.
-  claude-jobs = pkgs.callPackage ./jobs/package.nix { };
 in
 {
   imports = [
@@ -90,8 +94,7 @@ in
     })
     ./mcp.nix
     (import ./notifications.nix { inherit claude-away; })
-    (import ./jobs { inherit claude-jobs; }) # scheduled sessions, opened in the tmux inbox
-    (import ./reviews { inherit claude-bubble; }) # review requests, offered in the tmux inbox
+    (import ./inbox { inherit claude-bubble; }) # scheduled sessions and review requests, offered in the tmux inbox
     (import ./remote { inherit claude-cc; }) # phone remote access
     ./skills
   ];

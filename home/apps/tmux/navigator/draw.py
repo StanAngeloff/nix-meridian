@@ -89,8 +89,10 @@ REPOSITORY_ICON = (
 TITLE_MIN_WIDTH = 10
 # Icons by Pane.role: a ticket for the issue board, one cell wide like the rest, where an emoji ticket would take
 # two cells in tmux (U+1F3AB) or possibly in Ghostty (U+1F39F, which tmux counts as one); tmux's own for a nested tmux;
-# a pull request (nf-oct-git_pull_request) for a review request's picker.
-ROLE_ICONS = {"issues": "\uf145", "tmux": "\uebc8", "review": "\uf407"}
+# an inbox tray (nf-fa-inbox) for an inbox item's confirmation screen whose icon name INBOX_ICONS does not know.
+ROLE_ICONS = {"issues": "\uf145", "tmux": "\uebc8", "inbox": "\uf01c"}
+# Icons by the name an inbox item gives its pane (@inbox-icon): a pull request (nf-oct-git_pull_request).
+INBOX_ICONS = {"pull-request": "\uf407"}
 
 
 @dataclass(frozen=True)
@@ -222,8 +224,16 @@ def icon(pane: Pane, on_cyan: bool, glyphs: Glyphs = NERD_FONT) -> tuple[str, st
     """A Claude pane's traffic-light dot, or the icon of the program running in the pane."""
     if pane.state:
         return DOT, (DOT_ON_CYAN if on_cyan else DOT_ON_DARK)[pane.state]
-    glyph = glyphs.roles.get(pane.role) or glyphs.programs.get(
-        pane.command, glyphs.other
+    # An inbox item's own icon, where the glyphs have role icons at all (the phone hub's plain set has none).
+    named = (
+        INBOX_ICONS.get(pane.inbox_icon, "")
+        if pane.role == "inbox" and glyphs.roles
+        else ""
+    )
+    glyph = (
+        named
+        or glyphs.roles.get(pane.role)
+        or glyphs.programs.get(pane.command, glyphs.other)
     )
     return glyph, FOCUSED_TAB_DIM if on_cyan else STATUS_FG
 

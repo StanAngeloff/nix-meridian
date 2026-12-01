@@ -1,0 +1,82 @@
+import unittest
+
+import screen
+
+BODY = "Intro\r\n\r\n---\r\n\r\n<!-- template -->\r\n<details>\r\n<summary>Logs</summary>\r\n\r\nhidden\r\n</details>\r\n\r\n- [ ] todo\r\n- [x] done\r\n"
+
+
+def text(lines: list) -> list[str]:
+    return ["".join(cell[0] for cell in line) for line in lines]
+
+
+def request(state="none", profiles=("work", "personal"), profile="work") -> dict:
+    session = {"name": "x-review-pr-123", "state": state}
+    if state != "none":
+        session |= {"status": "idle", "active_at": "2026-12-01T10:00:00+00:00"}
+    return {
+        "item": {
+            "key": "acme/webapp#123",
+            "title": "Speed up the export",
+            "heading": "Review requested",
+        },
+        "session": session,
+        "profiles": list(profiles),
+        "profile": profile,
+    }
+
+
+class MarkdownTest(unittest.TestCase):
+    def test_github_markdown_tidied(self):
+        tidied = screen.tidy(BODY)
+        self.assertNotIn("\r", tidied)
+        self.assertNotIn("template", tidied)
+        self.assertIn("**▸ Logs**", tidied)
+        self.assertIn("- ☐ todo", tidied)
+        self.assertIn("- ☑ done", tidied)
+
+    def test_rendered_with_a_line_rule_and_single_blank_lines(self):
+        lines = text(screen.markdown_lines(BODY, 40))
+        self.assertIn("─" * 40, lines)
+        self.assertFalse(any(a == b == "" for a, b in zip(lines, lines[1:])))
+        self.assertTrue(any("▸ Logs" in line for line in lines))
+
+    def test_a_wide_character_keeps_the_columns_after_it(self):
+        (line,) = screen.markdown_lines("📅 x", 20)
+        self.assertEqual([cell[0] for cell in line[:4]], ["📅", "", " ", "x"])
+
+    def test_nothing_to_render(self):
+        self.assertEqual(text(screen.markdown_lines("  \r\n", 20)), ["No description."])
+
+
+class KeysTest(unittest.TestCase):
+    def test_enter_starts_with_the_profile_tab_chose(self):
+        s = screen.Screen(request())
+        self.assertIsNone(s.key("\t"))
+        self.assertEqual(s.key("\r"), {"decision": "start", "profile": "personal"})
+
+    def test_only_q_dismisses(self):
+        s = screen.Screen(request())
+        self.assertIsNone(s.key("\x1b"))
+        self.assertEqual(s.key("q"), {"decision": "dismiss"})
+
+    def test_nothing_starts_while_the_session_runs(self):
+        s = screen.Screen(request(state="running"))
+        self.assertIsNone(s.key("\r"))
+        self.assertEqual([key for key, _ in s.hints()], ["j k", "q"])
+
+    def test_a_past_session_is_resumed(self):
+        s = screen.Screen(request(state="past"))
+        self.assertEqual(s.hints()[0], ("⏎", "resume"))
+
+    def test_the_frame_draws_the_title_and_the_branches(self):
+        canvas = screen.Screen(request(state="past")).paint(100, 20)
+        rows = [canvas.text(y) for y in range(20)]
+        self.assertIn("Review requested", rows[0])
+        self.assertTrue(rows[3][5:].startswith("Speed up the export"))
+        self.assertTrue(rows[16].startswith("   ├─ work  personal"))
+        self.assertTrue(rows[17].startswith("   └─ x-review-pr-123"))
+        self.assertIn("started before, last active", rows[17])
+
+
+if __name__ == "__main__":
+    unittest.main()

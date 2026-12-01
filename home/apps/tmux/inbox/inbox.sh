@@ -1,5 +1,5 @@
 # tmux-inbox: opens windows in the inbox of the default tmux session, the section the navigator shows under "-- Inbox --".
-# Anything that wants attention opens its window here, such as a scheduled Claude Code job (home/apps/claude-code/jobs).
+# Anything that wants attention opens its window here, through the routines of home/apps/claude-code/inbox.
 #
 #   tmux-inbox add [-n <name>] [-c <directory>] [--] <command> [<argument>...]
 #       Opens a window running the command right under the inbox's header, above the windows already there, and prints its ID.

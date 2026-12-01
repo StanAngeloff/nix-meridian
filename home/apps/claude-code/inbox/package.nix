@@ -1,0 +1,108 @@
+# claude-inbox: the inbox's core and the routines that feed it; see main.py.
+{
+  lib,
+  stdenv,
+  python3,
+  makeWrapper,
+  writeText,
+  direnv,
+  ripgrep,
+  systemd,
+  tmux,
+  # The tmux navigator (../../tmux/navigator/package.nix): its painter draws the confirmation screens, its links.json links sc- stories.
+  navigator,
+  # Shows a notification and acts on its click (../bubble/modules/notifications/notification.sh).
+  notification,
+}:
+let
+  pythonPath = [
+    "${navigator}/share/tmux-navigator"
+    (python3.pkgs.makePythonPath [ python3.pkgs.rich ])
+  ];
+  config = writeText "claude-inbox-config.json" (
+    builtins.toJSON {
+      # The command is this package's own, known once it is installed.
+      command = "@out@/bin/claude-inbox";
+      tools = {
+        rg = lib.getExe ripgrep;
+        tmux = lib.getExe tmux;
+        direnv = lib.getExe direnv;
+        systemd-run = "${systemd}/bin/systemd-run";
+        systemd-analyze = "${systemd}/bin/systemd-analyze";
+        systemctl = "${systemd}/bin/systemctl";
+        notification = lib.getExe notification;
+      };
+      pythonPath = lib.concatMap (lib.splitString ":") pythonPath;
+    }
+  );
+  # The core and every routine's code, installed side by side.
+  modules = [
+    "inbox/core.py"
+    "inbox/items.py"
+    "inbox/main.py"
+    "inbox/offers.py"
+    "inbox/screen.py"
+    "inbox/sessions.py"
+    "inbox/routines/schedule/schedule.py"
+    "inbox/routines/reviews/reviews.py"
+    "inbox/routines/reviews/reviews_screen.py"
+    "remote/new_session.py"
+  ];
+in
+stdenv.mkDerivation {
+  pname = "claude-inbox";
+  version = "0";
+
+  # Listed explicitly so a stray __pycache__ from running the tests by hand cannot change the hash.
+  # new_session.py is the phone hub's new-session screen, whose profile list and key reading the screens share.
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ./core.py
+      ./items.py
+      ./main.py
+      ./offers.py
+      ./screen.py
+      ./sessions.py
+      ./test_core.py
+      ./test_items.py
+      ./test_offers.py
+      ./test_screen.py
+      ./test_sessions.py
+      ./routines/schedule/schedule.py
+      ./routines/schedule/test_schedule.py
+      ./routines/reviews/reviews.py
+      ./routines/reviews/reviews_screen.py
+      ./routines/reviews/test_reviews.py
+      ../remote/new_session.py
+    ];
+  };
+
+  nativeBuildInputs = [ makeWrapper ];
+  nativeCheckInputs = [
+    ripgrep
+    systemd
+  ];
+
+  dontBuild = true;
+
+  doCheck = true;
+  checkPhase = ''
+    runHook preCheck
+    export PYTHONPATH=${lib.concatStringsSep ":" pythonPath}:$PWD/inbox:$PWD/inbox/routines/schedule:$PWD/inbox/routines/reviews:$PWD/remote
+    for tests in inbox inbox/routines/schedule inbox/routines/reviews; do
+      (cd $tests && ${python3}/bin/python3 -m unittest discover -p 'test_*.py')
+    done
+    runHook postCheck
+  '';
+
+  installPhase = ''
+    runHook preInstall
+    install -Dm644 -t $out/share/claude-inbox ${lib.concatStringsSep " " modules}
+    substitute ${config} $out/share/claude-inbox/config.json --replace-fail @out@ $out
+    makeWrapper ${python3}/bin/python3 $out/bin/claude-inbox --add-flags $out/share/claude-inbox/main.py
+    runHook postInstall
+  '';
+
+  meta.mainProgram = "claude-inbox";
+}
