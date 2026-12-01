@@ -136,6 +136,29 @@ class SessionTest(Fixture):
         self.agent("a1", {"description": "work", "requestShape": "background"})
         self.assertEqual([b.label for b in self.scan()], ["work"])
 
+    def test_a_session_moved_into_a_worktrees_directory_is_followed_there(self):
+        self.scanner = agents.Scanner(
+            self.home, self.proc, f"{self.temporary.name}/state"
+        )
+        meta = {"description": "survey", "requestShape": "background", "spawnDepth": 1}
+        self.agent("a1", meta)
+        [branch] = self.scan()
+        self.assertTrue(branch.running)
+        # As EnterWorktree does: in a bubble, any project directory but the launch one is in its overlay.
+        moved = f"{self.temporary.name}/state/claude-cc/projects/b1/-repo--claude-worktrees-w/S1"
+        os.makedirs(os.path.dirname(moved))
+        os.rename(self.directory, moved)
+        os.rename(f"{self.directory}.jsonl", f"{moved}.jsonl")
+        self.directory = moved
+        self.agent("a1", meta | {"finished": True}, at=NOW)
+        self.agent("a2", {"description": "review", "requestShape": "background"})
+        branches = {b.label: b for b in self.scan(now=NOW + 1)}
+        self.assertEqual(
+            {label: b.running for label, b in branches.items()},
+            {"review": True, "survey": False},
+        )
+        self.assertEqual(branches["survey"].ended_at, NOW)
+
 
 class AgentTest(Fixture):
     def test_a_background_agent_runs_until_its_meta_says_finished_then_ticks_for_the_linger_time(

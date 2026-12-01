@@ -1,24 +1,26 @@
 """What a Claude Code session runs beside its own turn, drawn under its pane: sub-agents (nested up to MAX_DEPTH),
 workflows, and shells started in the background.
 
-All of it comes from what Claude Code itself writes as it goes (2.1.325), not from hooks, whose sub-agent events are
-lossy, nor from the screen:
-- ~/.claude/sessions/<pid>.json, named by the PID of the Claude Code process: sessionId, status ("busy" or "idle"),
-  statusUpdatedAt (when that began) and startedAt.
-- The session's directory, ~/.claude/projects/<slug>/<sessionId>/ (in the bubble's state overlay for a project other
-  than the one it was launched in), beside its transcript, <sessionId>.jsonl:
-  - subagents/agent-<id>.meta.json and agent-<id>.jsonl for every Agent call and fork. A background agent's meta gains
-    "finished" when it ends; a foreground one has ended when its transcript ends its turn. An agent stopped mid-turn
-    ends its transcript with "[Request interrupted by user…]", and that is all Claude's TaskStop leaves; Stan's x in
-    the background tasks also marks the meta "stoppedByUser" (or, when that write fails, creates
-    agent-<id>.stopped-by-user beside it).
-  - subagents/workflows/<run>/journal.jsonl, appended as a workflow's agents start and return; workflows/scripts/
-    <name>-<run>.js, written as the run starts; workflows/<run>.json, written only once it has ended.
-- A shell in the background is a child of the Claude Code process writing to tasks/<id>.output, as the shell of a
-  foreground Bash call does too; the transcript records the background one's ID as backgroundTaskId.
+All of it comes from what Claude Code itself writes as it goes (2.1.325),
+not from hooks, whose sub-agent events are lossy, nor from the screen:
+- ~/.claude/sessions/<pid>.json, named by the PID of the Claude Code process:
+  sessionId, status ("busy" or "idle"), statusUpdatedAt (when that began) and startedAt.
+- The session's directory, ~/.claude/projects/<slug>/<sessionId>/
+  (in the bubble's state overlay for a project other than the one it was launched in),
+  beside its transcript, <sessionId>.jsonl;
+  both move to another slug's directory as the session's working directory changes (EnterWorktree, ExitWorktree):
+  - subagents/agent-<id>.meta.json and agent-<id>.jsonl for every Agent call and fork.
+    A background agent's meta gains "finished" when it ends; a foreground one has ended when its transcript ends its turn.
+    An agent stopped mid-turn ends its transcript with "[Request interrupted by user…]", and that is all Claude's TaskStop leaves;
+    Stan's x in the background tasks also marks the meta "stoppedByUser"
+    (or, when that write fails, creates agent-<id>.stopped-by-user beside it).
+  - subagents/workflows/<run>/journal.jsonl, appended as a workflow's agents start and return;
+    workflows/scripts/<name>-<run>.js, written as the run starts; workflows/<run>.json, written only once it has ended.
+- A shell in the background is a child of the Claude Code process writing to tasks/<id>.output,
+  as the shell of a foreground Bash call does too; the transcript records the background one's ID as backgroundTaskId.
 
-Every look is bounded: a JSON file is parsed again only when its size or modification time changed, a transcript or a
-journal is read from where the last look ended (or near its end, the first time), and nothing is written.
+Every look is bounded: a JSON file is parsed again only when its size or modification time changed,
+a transcript or a journal is read from where the last look ended (or near its end, the first time), and nothing is written.
 """
 
 import json
@@ -106,8 +108,8 @@ def read_tail(path: str, limit: int = TAIL_BYTES) -> list[str]:
 
 
 class Appended:
-    """The whole lines a file that only grows has gained since the last look; the first look starts first_bytes from
-    its end."""
+    """The whole lines a file that only grows has gained since the last look;
+    the first look starts first_bytes from its end."""
 
     def __init__(self, path: str, first_bytes: int):
         self.path, self.first_bytes = path, first_bytes
@@ -152,8 +154,9 @@ def parsed(lines: list[str]):
 
 
 def turn_ended(lines: list[str]) -> bool:
-    """Whether an agent's transcript ends its turn: its last assistant message stops for good, or only hands back a
-    workflow agent's StructuredOutput."""
+    """Whether an agent's transcript ends its turn:
+    its last assistant message stops for good, or only hands back a workflow agent's StructuredOutput.
+    """
     for entry in reversed(list(parsed(lines))):
         if entry.get("type") != "assistant":
             continue
@@ -171,8 +174,9 @@ def turn_ended(lines: list[str]) -> bool:
 
 
 def interrupted(lines: list[str]) -> bool:
-    """Whether an agent's transcript ends stopped: its last message is the note Claude Code adds when the agent is
-    stopped mid-turn. A message sent to it afterwards resumes it, and is then the last.
+    """Whether an agent's transcript ends stopped:
+    its last message is the note Claude Code adds when the agent is stopped mid-turn.
+    A message sent to it afterwards resumes it, and is then the last.
     """
     # A running agent's transcript changes every few seconds: most looks need no parsing at all.
     if not any(INTERRUPTED in line for line in lines):
@@ -327,8 +331,8 @@ class SessionState:
 
 
 class Scanner:
-    """Gives each Claude Code pane its branches, from one look a second; it keeps what it found between looks, so a
-    branch that ended keeps its tick (its cross, when stopped) for the linger time and nothing unchanged is read twice.
+    """Gives each Claude Code pane its branches, from one look a second; it keeps what it found between looks,
+    so a branch that ended keeps its tick (its cross, when stopped) for the linger time and nothing unchanged is read twice.
     """
 
     def __init__(self, home: str, proc_root: str = "/proc", state_home: str = ""):
@@ -388,6 +392,8 @@ class Scanner:
         key = f"{claude_pid}:{record['sessionId']}"
         live.add(key)
         state = self.sessions.get(key)
+        if state is not None and moved(state):
+            state = None
         if state is None:
             started_at = float(record.get("startedAt") or 0) / 1000
             state = self.sessions[key] = SessionState(record["sessionId"], started_at)
@@ -443,8 +449,9 @@ class Scanner:
         listed = signature(directory)
         if listed != state.agents_listed:
             state.agents_listed = listed
-            # Claude Code replaces a meta to rewrite it, so a changed listing is also how a background agent that
-            # finished shows it was resumed (a child it waited for returned, or it was sent a message).
+            # Claude Code replaces a meta to rewrite it,
+            # so a changed listing is also how a background agent that finished shows it was resumed
+            # (a child it waited for returned, or it was sent a message).
             for agent in state.agents.values():
                 if agent.background and not agent.running:
                     self.update_agent(state, agent, busy, busy_since)
@@ -462,8 +469,8 @@ class Scanner:
                     state.agents_listed = (
                         None  # its meta was half written: list again next look
                     )
-        # A background agent that was stopped is looked at every time too: a message sent to it resumes it, and its
-        # transcript grows only after its meta was replaced.
+        # A background agent that was stopped is looked at every time too:
+        # a message sent to it resumes it, and its transcript grows only after its meta was replaced.
         for agent in sorted(state.agents.values(), key=lambda a: a.depth):
             if agent.running or agent.background and agent.stopped:
                 self.update_agent(state, agent, busy, busy_since)
@@ -541,8 +548,8 @@ class Scanner:
         return lines
 
     def find_parent(self, state: SessionState, agent: Agent) -> None:
-        """The running agent one level up whose transcript holds the call that spawned agent; the session when none
-        does after a few looks."""
+        """The running agent one level up whose transcript holds the call that spawned agent;
+        the session when none does after a few looks."""
         needle = re.compile(rf'"id"\s*:\s*"{re.escape(agent.tool_use_id)}"')
         for candidate in state.agents.values():
             if candidate.depth != agent.depth - 1 or not agent.tool_use_id:
@@ -676,8 +683,8 @@ class Scanner:
         for task, pid in alive.items():
             shell = state.shells.get(task)
             if shell is None:
-                # A foreground call's shell lives only within the current busy spell, so one from before it, or any
-                # while idle, was started in the background.
+                # A foreground call's shell lives only within the current busy spell,
+                # so one from before it, or any while idle, was started in the background.
                 background = (
                     task in state.background_ids
                     or not busy
@@ -713,10 +720,21 @@ class Scanner:
         return branches
 
 
+def moved(state: SessionState) -> bool:
+    """Whether the session's directory and transcript are gone from where they were found:
+    Claude Code moves both to another project directory as the session's working directory changes, into a worktree and out.
+    Its state is then started afresh, so the next look finds them at once and reads every file from the new place.
+    """
+    return bool(state.directory) and not (
+        os.path.isdir(state.directory) or os.path.exists(state.directory + ".jsonl")
+    )
+
+
 def settle(branch: Branch) -> None:
-    """An agent waits for the agents it started: it reads as running while any of them runs, and keeps its tick for as
-    long as theirs. One that was stopped waits for nothing, but its cross stays for as long as theirs, so they keep
-    their place under it."""
+    """An agent waits for the agents it started:
+    it reads as running while any of them runs, and keeps its tick for as long as theirs.
+    One that was stopped waits for nothing, but its cross stays for as long as theirs, so they keep their place under it.
+    """
     for child in branch.children:
         settle(child)
         if not branch.stopped:
@@ -734,9 +752,10 @@ def shown(branches: list[Branch], now: float, linger: float) -> list[Branch]:
 
 
 def workflow_branch(workflow: WorkflowRun, now: float, linger: float) -> Branch:
-    """One line for the workflow: its phase and how many of its started agents are done, counted as Claude Code's own
-    progress line counts them (0/2 while both run); its agents as children, shown only when its window's workflows are
-    expanded (Space), the running ones first.
+    """One line for the workflow:
+    its phase and how many of its started agents are done, counted as Claude Code's own progress line counts them
+    (0/2 while both run); its agents as children, shown only when its window's workflows are expanded (Space),
+    the running ones first.
     """
     done = sum(1 for agent in workflow.agents.values() if not agent[1])
     detail = ""
