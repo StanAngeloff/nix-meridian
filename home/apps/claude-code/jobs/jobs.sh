@@ -13,6 +13,8 @@
 # so naming claude-cc's store path here would make each package depend on the other.
 
 state_root="${XDG_STATE_HOME:-$HOME/.local/state}/claude-cc/jobs"
+# Where cc keeps the window keyword of each session name (_claude_window_keyword_path in ../initialize.zsh).
+keyword_path="${XDG_STATE_HOME:-$HOME/.local/state}/claude-cc/keywords"
 
 # Like `cc profiles`, this command leaves bubble_prefix empty, so the severity word leads and results print bare.
 
@@ -101,12 +103,31 @@ execute() {
 		mkdir -p "$(dirname "$output")"
 	fi
 
+	# Only the session knows when its work is done, so the prompt asks it for the notification (claude-bubble-notify).
+	# The runner has ended by then, and cannot tell a finished run from a stuck one either.
+	local notify_command='claude-bubble-notify'
+	if [[ -n "$output" ]]; then
+		notify_command+=" --open $output"
+	fi
+	prompt+=" When the work is done, run \`$notify_command \"<title>\" \"<summary>\"\` with a short title and a summary of one or two lines."
+	prompt+=" If you cannot finish, run it with what stopped you instead."
+
 	local session_id session_name
 	session_id=$(uuidgen)
 	session_name="$prefix$name-$run"
 	jq --arg run "$run" --arg id "$session_id" --arg session_name "$session_name" --arg output "$output" \
 		'{job: .name, run: $run, "session-id": $id, "session-name": $session_name, output: $output, session: .session}' \
 		"$config" >"$run_path/run.json"
+
+	# The job's name in words becomes the window's keyword:
+	# cc reads the keyword saved for a session name when it names the window repository@session[keyword] (../initialize.zsh),
+	# here and again on cc jobs resume. The file takes the part of the session name cc keeps, as _claude_window_session_name cuts it.
+	local title
+	title=$(jq -r '.title // empty' "$config")
+	if [[ -n "$title" ]]; then
+		mkdir -p "$keyword_path"
+		printf '%s\n' "$title" >"$keyword_path/${session_name%%[+/@#.!?[:space:]]*}"
+	fi
 
 	local -a session_args=()
 	if [[ -n "$profile" ]]; then

@@ -25,6 +25,8 @@ let
   # Bubblewrap isolation wrapper that cc launches through; also profile-installed so it is runnable directly by name.
   claude-bubble = pkgs.callPackage ./bubble/package.nix {
     inherit claude-code;
+    # Super+T's command (home/gnome-shell/keybindings.nix), for a notification's Window button.
+    terminalLauncher = "${pkgs.callPackage ../ghostty/launch/package.nix { name = "Ghostty"; }}";
     # Keyring variable names each integration needs; the bubble's secrets module resolves them host-side and injects them.
     keyringVariables = lib.unique (
       lib.concatMap (integration: integration.claude.secrets or [ ]) (lib.attrValues integrations)
@@ -96,6 +98,8 @@ in
   home.packages = [
     claude-code
     claude-bubble
+    claude-bubble.notify
+    claude-bubble.notificationDesktopItem
     claude-cc
     claude-usage-tray
     (pkgs.plannotator.override {

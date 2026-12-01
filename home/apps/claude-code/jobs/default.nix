@@ -32,6 +32,12 @@ let
 
   jobType = types.submodule {
     options = {
+      name = mkOption {
+        type = types.nullOr (types.strMatching "[^]\n]+");
+        default = null;
+        example = "Daily standup";
+        description = "The job's name in words. cc puts it in brackets after the session in the tmux window's name, repository@session[name], so the navigator lists the window by it, with the session under it.";
+      };
       triggers.schedule = mkOption {
         type = types.nullOr scheduleTrigger;
         default = null;
@@ -78,6 +84,7 @@ let
         ];
         job = builtins.toJSON {
           inherit name;
+          title = job.name;
           inherit (job) prompt output;
           triggers.schedule = lib.mapNullable (schedule: {
             inherit (schedule) at maximum-drift;

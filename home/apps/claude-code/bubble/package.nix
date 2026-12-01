@@ -9,7 +9,9 @@
   dconf,
   findutils,
   git,
+  gnugrep,
   gnupg,
+  gnused,
   inotify-tools,
   jq,
   libsecret,
@@ -22,6 +24,8 @@
   util-linux,
   wl-clipboard,
   xdg-utils,
+  libnotify,
+  makeDesktopItem,
   claude-code,
   # Keyring var names the secrets module injects into the bubble.
   keyringVariables ? [ "GH_TOKEN" ],
@@ -31,6 +35,8 @@
   subcommands ? [ ],
   # Where each profile's OAuth client metadata document is served from, or "" for Claude Code's shared client; see modules/profiles/profiles.sh.
   profilesOAuthClientsBaseUrl ? "",
+  # The command that focuses the desktop terminal attached to tmux, or opens one, for a notification's Window button.
+  terminalLauncher ? "true",
 }:
 # Builds `claude-bubble` by assembling bubble.sh (the skeleton) from the modules under modules/<name>/hooks.sh.
 # Each hooks.sh defines <module>_<phase>() hook functions (hyphens become underscores, e.g. notifications_before_run); the assembler concatenates every hooks.sh into the skeleton's functions slot and generates the per-phase call lines.
@@ -107,8 +113,8 @@ let
       keyringVariables
       dconfKeyfile
       ;
-    # The link opener, for the profiles handler's login; built below from modules/notifications.
-    inherit wwwBrowser;
+    # The link opener, for the profiles handler's login, and the notification the relay shows; built below from modules/notifications.
+    inherit wwwBrowser notification;
     oauthClientsBaseUrl = profilesOAuthClientsBaseUrl;
   };
   modules = map (
@@ -237,6 +243,49 @@ let
     name = "claude-bubble-www-browser";
     text = builtins.readFile ./modules/notifications/www-browser.sh;
   };
+
+  # Asks for a desktop notification through the relay; see modules/notifications/notify.sh.
+  notify = writeShellApplication {
+    name = "claude-bubble-notify";
+    runtimeInputs = [
+      coreutils
+      jq
+    ];
+    text = builtins.readFile ./modules/notifications/notify.sh;
+  };
+
+  # The app every notification from a session names with the desktop-entry hint: Claude Code, with the usage tray's starburst.
+  notificationIcon = ../usage-tray/icons/claude-symbolic.svg;
+  notificationDesktopItem = makeDesktopItem {
+    name = "claude-bubble-notifications";
+    desktopName = "Claude Code";
+    comment = "Notifications from Claude Code sessions";
+    icon = "${notificationIcon}";
+    # The notifications are the only way in, so there is nothing to launch from the app grid.
+    noDisplay = true;
+    # An application entry needs a command, and this one has nothing to do.
+    exec = "true";
+  };
+
+  # Shows a notification the relay has checked and acts on its click; see modules/notifications/notification.sh.
+  notification = writeShellApplication {
+    name = "claude-bubble-notification";
+    runtimeInputs = [
+      coreutils
+      gnused
+      gnugrep
+      libnotify
+      systemd
+      tmux
+      util-linux
+      xdg-utils
+    ];
+    text =
+      builtins.replaceStrings
+        [ "@icon@" "@desktopEntry@" "@terminalLauncher@" ]
+        [ "${notificationIcon}" "claude-bubble-notifications" terminalLauncher ]
+        (builtins.readFile ./modules/notifications/notification.sh);
+  };
 in
 writeShellApplication {
   name = "claude-bubble";
@@ -251,9 +300,15 @@ writeShellApplication {
   text = substitute valueSubstitutions (substitute slotSubstitutions (builtins.readFile ./bubble.sh));
   # aliases.nix hands subcommandNames to initialize.zsh, whose session checks mirror the launcher's handoff rule;
   # wwwBrowser hands http(s) links to the host browser, for programs that take a browser command;
+  # notify asks for a desktop notification, and notificationDesktopItem names its app, both installed in the profile;
   # subcommandHandlers names each handler's executable, for Home Manager's activation (`profiles check`, ../default.nix).
   passthru = {
-    inherit subcommandNames wwwBrowser;
+    inherit
+      subcommandNames
+      wwwBrowser
+      notify
+      notificationDesktopItem
+      ;
     subcommandHandlers = lib.listToAttrs (
       map (subcommand: lib.nameValuePair subcommand.name subcommand.handler) subcommandList
     );

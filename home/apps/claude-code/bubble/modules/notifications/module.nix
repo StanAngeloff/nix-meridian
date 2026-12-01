@@ -5,8 +5,11 @@
   jq,
   tmux,
   pipewire,
+  systemd,
   util-linux,
   xdg-utils,
+  # Shows a notification claude-bubble-notify asked for and acts on its click; built in ../../package.nix.
+  notification,
   ...
 }:
 let
@@ -19,13 +22,17 @@ let
     name = "claude-bubble-relay";
     runtimeInputs = [
       coreutils
+      jq # reads `notify` requests
       tmux
       pipewire
+      systemd # systemd-run starts each notification in a unit of its own
       util-linux # setsid detaches the chime so it never blocks the relay loop
       xdg-utils # xdg-open for `www-browser` requests
       stateCmd
     ];
-    text = builtins.readFile ./relay.sh;
+    text = builtins.replaceStrings [ "@notification@" ] [ (lib.getExe notification) ] (
+      builtins.readFile ./relay.sh
+    );
   };
 in
 {
