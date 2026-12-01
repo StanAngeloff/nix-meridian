@@ -98,23 +98,34 @@ function _claude_expand_model_aliases() {
 }
 
 # Succeeds when the launcher will hand these arguments to a subcommand handler instead of starting a session.
-# Mirrors the launcher's rule in bubble/bubble.sh (a registered subcommand word followed by at least one more argument,
-# after -m, -P/--profile and -v/--volume have consumed their values), so the two must change together.
+# Mirrors the launcher's rule in bubble/bubble.sh, so the two must change together:
+# a registered subcommand word followed by more arguments, or coming last with no option as the last argument for Claude
+# before it. -P/--profile, -v/--volume and --with-/--without- flags are the launcher's own and not Claude's,
+# and -m takes a model name, which goes to Claude as a value.
 # The words are in _claude_subcommand_names, which aliases.nix sets from the launcher's own registry.
 function _claude_is_subcommand_handoff() {
   emulate -L zsh
 
-  local i
+  local i previous=""
   for (( i=1; i <= $#; i++ )); do
     case "${@[$i]}" in
-      -m|-P|--profile)
+      -m)
+        if (( i < $# )); then (( i += 1 )); previous="${@[$i]}"; fi
+        ;;
+      -P|--profile)
         if (( i < $# )); then (( i += 1 )); fi
         ;;
       -v|--volume)
         if [[ "${@[$i+1]}" == /* ]]; then (( i += 1 )); fi
         ;;
+      --with-?*|--without-?*|--profile=?*)
+        ;;
       *)
-        if (( ${_claude_subcommand_names[(Ie)${@[$i]}]:-0} && i < $# )); then return 0; fi
+        # As the launcher: more arguments follow, or the word comes last and the last argument for Claude is no option.
+        if (( ${_claude_subcommand_names[(Ie)${@[$i]}]:-0} )) && { (( i < $# )) || [[ "$previous" != -* ]]; }; then
+          return 0
+        fi
+        previous="${@[$i]}"
         ;;
     esac
   done

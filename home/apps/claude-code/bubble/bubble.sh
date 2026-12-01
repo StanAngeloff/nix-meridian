@@ -79,11 +79,13 @@ while [[ $index -lt ${#args[@]} ]]; do
 	elif [[ "$argument" == --profile=?* ]]; then
 		bubble_profile_name="${argument#--profile=}"
 	else
-		# A registered subcommand word followed by at least one more argument hands off to that subcommand's handler,
-		# before any bubble machinery starts. Requiring a trailing argument keeps a Claude option value that happens to be
-		# a subcommand word (e.g. -p profiles) from being hijacked. The cases are generated from the registry in package.nix.
+		# A registered subcommand word hands off to that subcommand's handler, before any bubble machinery starts,
+		# when more arguments follow it, or when it comes last and the last argument for Claude before it is no option.
+		# The bubble's own flags, such as --with-nix from the defaults, are not Claude's and do not count.
+		# So `cc inbox` alone shows the handler's usage, while a Claude option value that happens to be a subcommand word
+		# (e.g. -p profiles) is never hijacked. The cases are generated from the registry in package.nix.
 		# _claude_is_subcommand_handoff in ../initialize.zsh mirrors this rule for cc's session checks; change both together.
-		if [[ $((index + 1)) -lt ${#args[@]} ]]; then
+		if [[ $((index + 1)) -lt ${#args[@]} || ${#claude_args[@]} -eq 0 || "${claude_args[-1]}" != -* ]]; then
 			@subcommandDispatch@
 		fi
 		if [[ "$argument" == "--help" || "$argument" == "-h" ]]; then help_requested=1; fi

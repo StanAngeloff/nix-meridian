@@ -64,9 +64,16 @@ def run_zsh(body, option="", environment=None):
         # _claude_expand_model_aliases prepends --effort; the launcher drops everything before the subcommand word.
         ("--effort max remote setup", 0),
         ("-v /tmp remote -h", 0),
-        # A trailing bare word stays a prompt.
-        ("remote", 1),
+        # A word alone, or after a bubble option's value or cc's own --effort, hands off: the handler shows its usage.
+        ("remote", 0),
+        ("--effort max remote", 0),
+        ("-P personal remote", 0),
+        # The launcher's own flags, such as the defaults' --with-nix, are not Claude's.
+        ("--with-nix remote", 0),
+        ("--with-nix -p remote", 1),
+        # After an option it is that option's value, so it stays Claude's.
         ("-p remote", 1),
+        ("--resume remote", 1),
         # -m consumes its value, so "remote" here is a model name.
         ("-m remote -h", 1),
         # -P and --profile consume their value, like -m.
