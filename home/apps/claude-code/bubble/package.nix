@@ -301,6 +301,7 @@ writeShellApplication {
   # aliases.nix hands subcommandNames to initialize.zsh, whose session checks mirror the launcher's handoff rule;
   # wwwBrowser hands http(s) links to the host browser, for programs that take a browser command;
   # notify asks for a desktop notification, and notificationDesktopItem names its app, both installed in the profile;
+  # notification shows one from the host, for the review requests (../reviews);
   # subcommandHandlers names each handler's executable, for Home Manager's activation (`profiles check`, ../default.nix).
   passthru = {
     inherit
@@ -308,6 +309,7 @@ writeShellApplication {
       wwwBrowser
       notify
       notificationDesktopItem
+      notification
       ;
     subcommandHandlers = lib.listToAttrs (
       map (subcommand: lib.nameValuePair subcommand.name subcommand.handler) subcommandList

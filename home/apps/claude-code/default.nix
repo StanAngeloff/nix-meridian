@@ -91,6 +91,7 @@ in
     ./mcp.nix
     (import ./notifications.nix { inherit claude-away; })
     (import ./jobs { inherit claude-jobs; }) # scheduled sessions, opened in the tmux inbox
+    (import ./reviews { inherit claude-bubble; }) # review requests, offered in the tmux inbox
     (import ./remote { inherit claude-cc; }) # phone remote access
     ./skills
   ];
