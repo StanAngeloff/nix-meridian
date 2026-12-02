@@ -28,6 +28,7 @@ def row(
     pid="100",
     layout="",
     last="0",
+    blocked_agents="",
 ):
     fields = [session, group, window, index, name, pane, active, verdict, command]
     rest = [
@@ -41,6 +42,7 @@ def row(
         pid,
         layout,
         last,
+        blocked_agents,
     ]
     return model.FIELD_SEPARATOR.join(fields + rest)
 
@@ -180,6 +182,14 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(window.panes[0].label, "Task")
         self.assertEqual(window.panes[1].label, "tig  ~/repo")
         self.assertEqual(snapshot.active_panes, {"%1"})
+
+    def test_a_pane_knows_the_agents_whose_prompts_wait(self):
+        text = row(
+            command="claude", verdict="B", title="✳ Task", blocked_agents="a1 a2 "
+        )
+        (pane,) = model.parse(text, HOME).sessions[0].windows[0].panes
+        self.assertEqual(pane.state, "blocked")
+        self.assertEqual(pane.blocked_agents, frozenset({"a1", "a2"}))
 
     def test_leaves_out_the_navigator_and_placeholders_but_knows_their_windows(self):
         text = "\n".join(

@@ -110,8 +110,9 @@ class Fixture(unittest.TestCase):
         self.write(path + ".meta.json", json.dumps(meta), at=at)
         self.lines(path + ".jsonl", entries, at=at)
 
-    def scan(self, now=NOW, linger=LINGER):
+    def scan(self, now=NOW, linger=LINGER, blocked_agents=frozenset()):
         pane = Pane("%1", "claude", "~", "✳ task", "working", pid="40")
+        pane.blocked_agents = blocked_agents
         self.scanner.attach(
             [Session("default", [Window("@1", 1, "w", [pane])])], now, linger
         )
@@ -353,6 +354,19 @@ class NestingTest(Fixture):
         [grandchild] = child.children
         self.assertEqual((grandchild.label, grandchild.children), ("nss", []))
 
+    def test_only_the_agent_whose_prompt_waits_is_marked(self):
+        self.spawn("p1", 1, None, "research")
+        self.spawn("c1", 2, "p1", "chromium")
+        self.spawn("p2", 1, None, "survey")
+        research, survey = self.scan(blocked_agents=frozenset({"c1"}))
+        [chromium] = research.children
+        self.assertEqual(
+            [(b.label, b.blocked) for b in (research, chromium, survey)],
+            [("research", False), ("chromium", True), ("survey", False)],
+        )
+        research, survey = self.scan(now=NOW + 1)
+        self.assertFalse(research.children[0].blocked)
+
     def test_a_meta_that_names_the_parent_agent_links_to_it_directly(self):
         self.agent(
             "p3", {"description": "lead", "spawnDepth": 1, "requestShape": "background"}
@@ -482,6 +496,14 @@ class WorkflowTest(Fixture):
         self.assertEqual(branch.detail, "Review 1/2")
         self.assertEqual(
             [(c.label, c.running) for c in branch.children],
+            [("review:perf", True), ("review:bugs", False)],
+        )
+
+    def test_a_workflow_whose_agent_waits_is_marked_on_its_line_too(self):
+        [branch] = self.scan(blocked_agents=frozenset({"w2"}))
+        self.assertTrue(branch.blocked)
+        self.assertEqual(
+            [(c.label, c.blocked) for c in branch.children],
             [("review:perf", True), ("review:bugs", False)],
         )
 

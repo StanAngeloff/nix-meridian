@@ -224,6 +224,14 @@ class BranchTest(unittest.TestCase):
             canvas.cells[5][draw.CONTENT_X + 6][1], draw.DOT_ON_CYAN["read"]
         )
 
+    def test_a_branch_whose_prompt_waits_shows_its_dot_in_the_blocked_shade(self):
+        asking = Branch("agent", "a1", "fork", True, blocked=True)
+        canvas = self.frame([asking])
+        self.assertEqual(canvas.text(3).rstrip(), f"   ╵    └─ {draw.DOT} fork")
+        self.assertEqual(
+            canvas.cells[3][draw.CONTENT_X + 6][1], draw.DOT_ON_CYAN["blocked"]
+        )
+
     def test_a_stopped_branch_shows_a_cross_in_the_blocked_shade(self):
         stopped = Branch("agent", "a1", "wait", False, ended_at=1.0, stopped=True)
         canvas = self.frame([stopped])

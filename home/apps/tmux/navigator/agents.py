@@ -414,6 +414,7 @@ class Scanner:
                         Exception
                     ):  # an unexpected file must never take the navigator down
                         pane.branches = self.last.get(pane.pid, [])
+                    mark_blocked(pane.branches, pane.blocked_agents)
                     self.last[pane.pid] = pane.branches
         for key in list(self.sessions):
             if key not in live:
@@ -838,6 +839,18 @@ def settle(branch: Branch) -> None:
         if not branch.stopped:
             branch.running = branch.running or child.running
         branch.ended_at = max(branch.ended_at, child.ended_at)
+
+
+def mark_blocked(branches: list[Branch], agent_ids: frozenset[str]) -> None:
+    """Marks the agents whose permission prompts wait, and a workflow whose agent's does:
+    its one line stands for its agents until its window's workflows are expanded.
+    """
+    for branch in branches:
+        mark_blocked(branch.children, agent_ids)
+        if branch.kind == "workflow":
+            branch.blocked = any(child.blocked for child in branch.children)
+        else:
+            branch.blocked = branch.kind == "agent" and branch.key in agent_ids
 
 
 def shown(branches: list[Branch], now: float, linger: float) -> list[Branch]:

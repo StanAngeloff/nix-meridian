@@ -367,7 +367,8 @@ class RowPainter:
         self.c.put(x, y, glyph, fg, self.bg)
 
     def branch(self, x: int, y: int, branch: Branch) -> None:
-        """A branch's dot (a running monitor's WATCHING, its tick once ended, its cross once stopped) at x,
+        """A branch's dot (in the blocked shade while its prompt waits, a running monitor's WATCHING,
+        its tick once ended, its cross once stopped) at x,
         its label after it, and a workflow's progress against the right edge when there is room for both.
         """
         if branch.kind != "more":
@@ -375,7 +376,7 @@ class RowPainter:
             if branch.running and branch.kind == "monitor":
                 glyph, fg = WATCHING, self.secondary_fg
             elif branch.running:
-                glyph, fg = DOT, dots["working"]
+                glyph, fg = DOT, dots["blocked" if branch.blocked else "working"]
             elif branch.stopped:
                 glyph, fg = CROSS, dots["blocked"]
             else:

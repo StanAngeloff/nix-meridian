@@ -44,6 +44,7 @@ FIELDS = [
     "pane_pid",
     "window_layout",
     "pane_last",
+    "@claude-blocked-agents",
 ]
 PANES_FORMAT = FIELD_SEPARATOR.join("#{" + name + "}" for name in FIELDS)
 # A window option: a section header's colour, a name in draw.SECTION_HUES; the section is grey without it.
@@ -80,6 +81,8 @@ class Branch:
     stopped: bool = (
         False  # it was stopped rather than finishing; a cross shows instead of the tick
     )
+    # Its agent's permission prompt waits on you; a workflow's, one of its agents' (agents.mark_blocked).
+    blocked: bool = False
 
 
 @dataclass
@@ -105,6 +108,8 @@ class Pane:
     # An inbox item's confirmation screen: the label and the icon name the inbox gives its pane (@inbox-item, @inbox-icon).
     inbox_item: str = ""
     inbox_icon: str = ""
+    # The sub-agents whose permission prompts wait, by agent ID (@claude-blocked-agents, home/apps/tmux/claude-state.conf).
+    blocked_agents: frozenset[str] = frozenset()
 
     @property
     def label(self) -> str:
@@ -237,6 +242,7 @@ def parse(text: str, home: str) -> Snapshot:
             pid,
             window_layout,
             last,
+            blocked_agents,
         ) = fields
         pane_windows[pane_id] = window_id
         layouts.setdefault(window_id, window_layout)
@@ -265,6 +271,7 @@ def parse(text: str, home: str) -> Snapshot:
         role = "issues" if issues_board == "1" else "inbox" if inbox_item else ""
         pane = Pane(pane_id, command, path, title, state, active == "1", role, pid)
         pane.last = last == "1"
+        pane.blocked_agents = frozenset(blocked_agents.split())
         pane.inbox_item, pane.inbox_icon = inbox_item, inbox_icon
         session.windows[-1].panes.append(pane)
     for session in sessions.values():
