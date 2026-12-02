@@ -6,6 +6,8 @@
   coreutils,
   makeWrapper,
   writeText,
+  # Nerd Font icons by program name (pkgs/tmux-nerd-font-window-name), the fallback for draw.py's own.
+  tmux-nerd-font-window-name,
   # Claude Code's footer links (home/apps/claude-code/footer-links.nix), which the navigator links too (links.py).
   links,
 }:
@@ -59,6 +61,7 @@ stdenv.mkDerivation {
     runHook preInstall
     install -Dm644 -t $out/share/tmux-navigator agents.py control.py draw.py keys.py layout.py links.py main.py model.py pane.py pick.py processes.py tmux.py widgets.py
     install -Dm644 ${writeText "tmux-navigator-links.json" (builtins.toJSON links)} $out/share/tmux-navigator/links.json
+    install -Dm644 ${tmux-nerd-font-window-name}/share/tmux-nerd-font-window-name/icons.json $out/share/tmux-navigator/program-icons.json
     makeWrapper ${python3}/bin/python3 $out/bin/tmux-navigator \
       --add-flags $out/share/tmux-navigator/main.py \
       --prefix PATH : ${lib.makeBinPath [ tmux ]} \

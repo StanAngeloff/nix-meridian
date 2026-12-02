@@ -2,7 +2,9 @@
 and a section header as a band across the column."""
 
 import colorsys
+import json
 from dataclasses import dataclass
+from pathlib import Path
 
 import links
 from model import Branch, Pane, Session, Window, current_pane
@@ -107,9 +109,43 @@ class Glyphs:
     repository: str  # before a window's repository
 
 
-NERD_FONT = Glyphs(
-    POWERLINE_ARROW, PROGRAM_ICONS, OTHER_ICON, ROLE_ICONS, REPOSITORY_ICON
-)
+# Icons by program name from tmux-nerd-font-window-name, written beside the navigator by package.nix,
+# for the programs PROGRAM_ICONS does not name; run from the source tree, there is none.
+FALLBACK_ICONS_PATH = Path(__file__).with_name("program-icons.json")
+
+
+def nerd_font_3(glyph: object) -> bool:
+    """Whether a glyph is one character in the ranges a Nerd Font 3 draws.
+    U+F534 to U+F8FF are left out: Nerd Fonts 3 emptied them when it moved Material Design to U+F0001 on,
+    and the table still has a few glyphs from before that move, which the font no longer has.
+    """
+    if not isinstance(glyph, str) or len(glyph) != 1:
+        return False
+    codepoint = ord(glyph)
+    return 0xE000 <= codepoint <= 0xF533 or 0xF0000 <= codepoint <= 0xFFFFD
+
+
+def nerd_font_glyphs(fallback_path: Path = FALLBACK_ICONS_PATH) -> Glyphs:
+    """The Nerd Font's glyphs, with the fallback table's icons for the programs PROGRAM_ICONS does not name."""
+    try:
+        table = json.loads(fallback_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        table = {}
+    fallback = {
+        name: glyph
+        for name, glyph in (table.items() if isinstance(table, dict) else [])
+        if nerd_font_3(glyph)
+    }
+    return Glyphs(
+        POWERLINE_ARROW,
+        fallback | PROGRAM_ICONS,
+        OTHER_ICON,
+        ROLE_ICONS,
+        REPOSITORY_ICON,
+    )
+
+
+NERD_FONT = nerd_font_glyphs()
 # For the phone hub, as Termux has no Nerd Font: the session's patch ends square, every pane without Claude Code gets
 # a hollow dot (its command is named beside it), and @ comes before the repository, as in the names cc gives windows.
 PLAIN = Glyphs("", {}, "○", {}, "@")

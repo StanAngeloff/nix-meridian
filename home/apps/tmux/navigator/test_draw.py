@@ -1,6 +1,9 @@
 import colorsys
+import json
 import re
+import tempfile
 import unittest
+from pathlib import Path
 
 import draw
 import model
@@ -126,6 +129,38 @@ class IconTest(unittest.TestCase):
         nested = Pane("%7", "bash", "~/work", role="tmux")
         self.assertEqual(draw.icon(nested, on_cyan=False)[0], draw.ROLE_ICONS["tmux"])
         self.assertEqual(nested.label, "tmux  ~/work")
+
+    def test_the_fallback_table_names_the_programs_ours_does_not_and_ours_win(self):
+        table = {
+            "nvim": "\ue6ae",  # ours names it too
+            "k9s": "\U000f10fe",  # Material Design, where Nerd Fonts 3 put it
+            "ansible": "\uf5e7",  # Material Design, where Nerd Fonts 2 had it
+            "zig": "↯",  # not a Nerd Font glyph
+            "two": "ab",
+            "broken": 1,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "program-icons.json"
+            path.write_text(json.dumps(table), encoding="utf-8")
+            glyphs = draw.nerd_font_glyphs(path)
+
+        def icon(command):
+            return draw.icon(Pane("%1", command, "~"), False, glyphs)[0]
+
+        self.assertEqual(icon("nvim"), draw.PROGRAM_ICONS["nvim"])
+        self.assertEqual(icon("k9s"), "\U000f10fe")
+        self.assertEqual(
+            [icon(command) for command in ("ansible", "zig", "two", "broken")],
+            [draw.OTHER_ICON] * 4,
+        )
+
+    def test_without_a_readable_fallback_table_only_ours_are_known(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "program-icons.json"
+            path.write_text("[1,", encoding="utf-8")
+            self.assertEqual(draw.nerd_font_glyphs(path).programs, draw.PROGRAM_ICONS)
+        missing = Path("/nonexistent/program-icons.json")
+        self.assertEqual(draw.nerd_font_glyphs(missing).programs, draw.PROGRAM_ICONS)
 
 
 class PlainGlyphTest(unittest.TestCase):

@@ -28,6 +28,7 @@ final: prev: {
   tesseract = final.tesseract5;
   tig = final.callPackage ./tig/overlay.nix { tig = prev.tig; };
   tmux = nixpkgs-unstable.tmux;
+  tmux-nerd-font-window-name = final.callPackage ./tmux-nerd-font-window-name/package.nix { };
   voxize = final.callPackage ./voxize/package.nix { };
   xsel = final.callPackage ./xsel/overlay.nix { xsel = prev.xsel; };
   # nixfmt: on, as: statements
