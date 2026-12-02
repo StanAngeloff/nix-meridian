@@ -3,8 +3,12 @@
 The search is GitHub's own `review-requested:@me`:
 open pull requests in the watched repositories with a review requested from him or from a team he is in, drafts left out.
 Each becomes an item keyed owner/name#number.
-Its revision is the latest of those requests, so one asked for again is offered again,
-and its answer is when he last put 👀 on the description, as the review-pr skill does when it starts.
+Its revision is the latest of those requests, so one asked for again is offered again, as a round of its own:
+the entry's session name ends in a +, so each round starts a new session, x-review-pr-123, then #2 (claude-sessions),
+even while the last round's session is still open, which its confirmation screen warns of.
+Its answer is when he last put 👀 on the description, as the review-pr skill does when it starts;
+a 👀 is put once, so a request after it is answered by its offer alone.
+A request that follows a review of his reads "Re-review requested".
 The item carries what its confirmation screen shows (github_reviews_screen.py): the pull request as it was at this poll.
 Each watched repository's entry (entries/<owner>--<name>.nix) gives the session's checkout, name, prompt and profile,
 {{repository}} and {{number}} filled in as the schedule fills {{output}} and {{run}}.
@@ -35,6 +39,7 @@ query($search: String!) {
         author { login }
         repository { nameWithOwner }
         reactions(content: EYES, last: 50) { nodes { createdAt user { login } } }
+        reviews(last: 50) { nodes { submittedAt author { login } } }
         timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 50) {
           nodes {
             ... on ReviewRequestedEvent {
@@ -97,17 +102,24 @@ def to_items(response: dict, repositories: dict, screen: list[str]) -> list[dict
         ]
         author = (node.get("author") or {}).get("login", "")
         key = f"{repository}#{number}"
+        revision = max(requests, key=items.timestamp, default=node["createdAt"])
+        # A review of his before this request makes it a request for another.
+        again = any(
+            review
+            and review.get("submittedAt")
+            and (review.get("author") or {}).get("login") == login
+            and items.timestamp(review["submittedAt"]) < items.timestamp(revision)
+            for review in (node.get("reviews") or {}).get("nodes") or []
+        )
         found.append(
             {
                 "key": key,
                 "title": node["title"],
-                "revision": max(
-                    requests, key=items.timestamp, default=node["createdAt"]
-                ),
+                "revision": revision,
                 "answered_at": max(eyes, key=items.timestamp, default=None),
-                "heading": "Review requested",
+                "heading": "Re-review requested" if again else "Review requested",
                 "summary": f"{key} · @{author}",
-                "label": f"review request #{number}",
+                "label": f"{'re-review' if again else 'review'} request #{number}",
                 "icon": "pull-request",
                 "session": {
                     "checkout": entry["checkout"],

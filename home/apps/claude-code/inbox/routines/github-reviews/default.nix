@@ -28,9 +28,10 @@ let
           description = "The checkout the review session starts in, which decides its plugins, its .mcp.json servers and the .envrc it loads.";
         };
         session = mkOption {
-          type = types.strMatching ".*[{][{]number[}][}].*";
-          example = "x-review-pr-{{number}}";
-          description = "The session's name, {{number}} standing for the pull request's. A session by this name, running or past, counts as the review taken up.";
+          # Ends in a +, a stage after it or not, so every request starts a session of its own (claude-sessions' names.py).
+          type = types.strMatching ".*[{][{]number[}][}].*[+]([A-Za-z][A-Za-z0-9_-]*)?";
+          example = "x-review-pr-{{number}}+";
+          description = "The session's name, {{number}} standing for the pull request's, ending in a +: each request starts a new session, x-review-pr-123, then x-review-pr-123#2 for a request to review it again.";
         };
         prompt = mkOption {
           type = types.nonEmptyStr;

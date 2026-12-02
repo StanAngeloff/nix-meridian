@@ -33,9 +33,10 @@ let
           description = "The folder of the stories' journals, one folder each, such as sc-4242-faster-export or pr-123-fix.";
         };
         session = mkOption {
-          type = types.strMatching ".*[{][{](story|number)[}][}].*";
+          # Ends in a +, a stage after it or not, so every round starts a session of its own (claude-sessions' names.py).
+          type = types.strMatching ".*[{][{](story|number)[}][}].*[+]([A-Za-z][A-Za-z0-9_-]*)?";
           example = "{{story}}+finish";
-          description = "The session's name, {{story}} standing for the journal's sc-<id>, else its folder's name, and {{number}} for the pull request's. A name with a + starts a new session each round: sc-4242/finish, then sc-4242/finish#2 and on.";
+          description = "The session's name, {{story}} standing for the journal's sc-<id>, else its folder's name, and {{number}} for the pull request's, ending in a + and a stage or not: each round starts a new session, sc-4242/finish, then sc-4242/finish#2 and on.";
         };
         prompt = mkOption {
           type = types.nonEmptyStr;

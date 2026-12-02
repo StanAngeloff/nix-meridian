@@ -8,13 +8,13 @@ import github_reviews_screen
 REPOSITORIES = {
     "acme/webapp": {
         "checkout": "/srv/code/webapp",
-        "session": "x-review-pr-{{number}}",
+        "session": "x-review-pr-{{number}}+",
         "prompt": "/review {{repository}}#{{number}} {keep}",
         "profile": "work",
     },
     "acme/tools": {
         "checkout": "/srv/code/tools",
-        "session": "x-review-pr-tools-{{number}}",
+        "session": "x-review-pr-tools-{{number}}+",
         "prompt": "/check {{number}}",
         "profile": None,
     },
@@ -31,6 +31,7 @@ def node(
     events=(),
     reactions=(),
     created="2026-12-01T08:00:00Z",
+    reviews=(),
 ) -> dict:
     return {
         "number": number,
@@ -46,6 +47,7 @@ def node(
         "author": {"login": "alice"},
         "repository": {"nameWithOwner": repository},
         "reactions": {"nodes": list(reactions)},
+        "reviews": {"nodes": list(reviews)},
         "timelineItems": {"nodes": list(events)},
     }
 
@@ -72,6 +74,24 @@ class ItemsTest(unittest.TestCase):
         self.assertEqual(item.revision, items.timestamp("2026-12-01T10:00:00Z"))
         self.assertEqual(item.key, "acme/webapp#123")
 
+    def test_a_request_after_a_review_of_stans_is_a_re_review(self):
+        events = [
+            event("2026-12-01T09:00:00Z", {"__typename": "User", "login": "stan"}),
+            event("2026-12-01T15:00:00Z", {"__typename": "User", "login": "stan"}),
+        ]
+        reviewed = {"submittedAt": "2026-12-01T12:00:00Z", "author": {"login": "stan"}}
+        theirs = {"submittedAt": "2026-12-01T13:00:00Z", "author": {"login": "alice"}}
+        item = one(node(events=events, reviews=[reviewed, theirs]))
+        self.assertEqual(
+            (item.heading, item.label),
+            ("Re-review requested", "re-review request #123"),
+        )
+        # A review of his only after the latest request is no request to review again.
+        first = one(node(events=events[:1], reviews=[theirs, reviewed]))
+        self.assertEqual(
+            (first.heading, first.label), ("Review requested", "review request #123")
+        )
+
     def test_without_a_request_event_the_pull_request_is_the_request(self):
         item = one(
             node(
@@ -94,7 +114,7 @@ class ItemsTest(unittest.TestCase):
 
     def test_the_session_from_the_repositorys_entry(self):
         item = one(node())
-        self.assertEqual(item.session.name, "x-review-pr-123")
+        self.assertEqual(item.session.name, "x-review-pr-123+")
         self.assertEqual(item.session.prompt, "/review acme/webapp#123 {keep}")
         self.assertEqual(item.session.profile, "work")
         self.assertEqual(item.label, "review request #123")
@@ -102,7 +122,7 @@ class ItemsTest(unittest.TestCase):
         tools = one(node(number=7, repository="acme/tools"))
         self.assertEqual(
             (tools.session.name, tools.session.prompt),
-            ("x-review-pr-tools-7", "/check 7"),
+            ("x-review-pr-tools-7+", "/check 7"),
         )
 
     def test_an_unwatched_repository_and_empty_nodes_are_left_out(self):
