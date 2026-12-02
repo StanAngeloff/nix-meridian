@@ -13,10 +13,13 @@
   navigator,
   # Shows a notification and acts on its click (../bubble/modules/notifications/notification.sh).
   notification,
+  # Claude Code sessions by name (../sessions), whose modules the core imports.
+  claude-sessions,
 }:
 let
   pythonPath = [
     "${navigator}/share/tmux-navigator"
+    "${claude-sessions}/share/claude-sessions"
     (python3.pkgs.makePythonPath [ python3.pkgs.rich ])
   ];
   config = writeText "claude-inbox-config.json" (
@@ -42,10 +45,11 @@ let
     "inbox/main.py"
     "inbox/offers.py"
     "inbox/screen.py"
-    "inbox/sessions.py"
     "inbox/routines/schedule/schedule.py"
-    "inbox/routines/reviews/reviews.py"
-    "inbox/routines/reviews/reviews_screen.py"
+    "inbox/routines/github-reviews/github_reviews.py"
+    "inbox/routines/github-reviews/github_reviews_screen.py"
+    "inbox/routines/github-feedback/github_feedback.py"
+    "inbox/routines/github-feedback/github_feedback_screen.py"
     "remote/new_session.py"
   ];
 in
@@ -63,17 +67,18 @@ stdenv.mkDerivation {
       ./main.py
       ./offers.py
       ./screen.py
-      ./sessions.py
       ./test_core.py
       ./test_items.py
       ./test_offers.py
       ./test_screen.py
-      ./test_sessions.py
       ./routines/schedule/schedule.py
       ./routines/schedule/test_schedule.py
-      ./routines/reviews/reviews.py
-      ./routines/reviews/reviews_screen.py
-      ./routines/reviews/test_reviews.py
+      ./routines/github-reviews/github_reviews.py
+      ./routines/github-reviews/github_reviews_screen.py
+      ./routines/github-reviews/test_github_reviews.py
+      ./routines/github-feedback/github_feedback.py
+      ./routines/github-feedback/github_feedback_screen.py
+      ./routines/github-feedback/test_github_feedback.py
       ../remote/new_session.py
     ];
   };
@@ -89,8 +94,8 @@ stdenv.mkDerivation {
   doCheck = true;
   checkPhase = ''
     runHook preCheck
-    export PYTHONPATH=${lib.concatStringsSep ":" pythonPath}:$PWD/inbox:$PWD/inbox/routines/schedule:$PWD/inbox/routines/reviews:$PWD/remote
-    for tests in inbox inbox/routines/schedule inbox/routines/reviews; do
+    export PYTHONPATH=${lib.concatStringsSep ":" pythonPath}:$PWD/inbox:$PWD/inbox/routines/schedule:$PWD/inbox/routines/github-reviews:$PWD/inbox/routines/github-feedback:$PWD/remote
+    for tests in inbox inbox/routines/schedule inbox/routines/github-reviews inbox/routines/github-feedback; do
       (cd $tests && ${python3}/bin/python3 -m unittest discover -p 'test_*.py')
     done
     runHook postCheck

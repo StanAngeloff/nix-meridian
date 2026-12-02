@@ -1,7 +1,7 @@
 """The confirmation screen of a review request: the pull request, its description, the profile and the session's name.
 
 Its frame and keys are every screen's (screen.py);
-the rest is the pull request as the reviews routine left it in the item's details (reviews.py):
+the rest is the pull request as the github-reviews routine left it in the item's details (github_reviews.py):
 the repository and number, the title, the author, when it was opened, its size and branches, its link,
 and its description rendered from Markdown.
 An sc- story in the title or the branch links as in the navigator (links.py).

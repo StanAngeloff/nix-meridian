@@ -4,6 +4,7 @@ A screen runs as the core asks (core.py):
 it reads its request on standard input (the item, what the core knows of the session, the profiles),
 draws and reads keys on the terminal, and prints its decision on standard output as one JSON line.
 Enter decides to start, with the profile chosen; q dismisses; Escape does nothing.
+A session that starts anew each time, its name with a +, shows the name it takes and warns of any of its kind still open.
 
 The frame draws as the phone hub's new-session screen does, with the navigator's painter (home/apps/tmux/navigator/draw.py):
 a header, the item as a row with its trunk, then the profiles and the session's name as its branches,
@@ -277,6 +278,9 @@ class Screen:
         c.put(draw.TRUNK_X, y, "└─", draw.DIMMER)
         x = c.put(draw.CONTENT_X + 1, y, self.session.get("name", ""), draw.TEXT)
         state = self.session.get("state")
+        if state == "new":
+            self.draw_still_open(c, x, y)
+            return
         if state not in ("running", "past"):
             return
         x = c.put(x, y, "  ", draw.DIM)
@@ -288,6 +292,24 @@ class Screen:
             active = datetime.fromisoformat(self.session["active_at"]).astimezone()
             x = c.put(x, y, draw.DOT, STARTED)
             c.put(x, y, f" started before, last active {active:%-d %b %H:%M}", draw.DIM)
+
+    def draw_still_open(self, c: draw.Canvas, x: int, y: int) -> None:
+        """A warning after a new session's name of the sessions of its kind still open, which Enter leaves open."""
+        still_open = self.session.get("open") or []
+        if not still_open:
+            return
+        first = still_open[0]
+        text = first.get("name", "")
+        if len(still_open) > 1:
+            text += f" and {len(still_open) - 1} more"
+        text += " still open"
+        if first.get("status") == "idle" and first.get("active_at"):
+            since = datetime.fromisoformat(first["active_at"]).astimezone()
+            text += f", idle since {since:%-d %b %H:%M}"
+        elif first.get("status"):
+            text += f", {first['status']}"
+        x = c.put(x, y, "  ⚠ ", RUNNING)
+        c.put_fitted(x, y, text, c.cols - x - 1, RUNNING)
 
     def key(self, key: str) -> dict | None:
         """What key does: the decision once there is one, else None."""

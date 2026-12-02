@@ -183,6 +183,71 @@ function _claude_rename_window() {
   typeset -g _claude_renamed_window_new_name="$new_name"
 }
 
+# Turns a session name with a + in the first -n or -r of _cli_args into the session it stands for (sessions/names.py):
+# -n sc-4242+finish becomes the next such name, -n sc-4242/finish#3,
+# and -r sc-4242+finish the latest such session, -n sc-4242/finish#2 -r <its ID>, the name first for the window rename.
+# $1 is claude-sessions, which looks among the sessions of this checkout, the main checkout when this is a worktree.
+# Any other name, sc-5150+5151 included, stays as it is; a + name with no session to resume fails.
+function _claude_resolve_session_name() {
+  emulate -L zsh
+
+  local sessions_command="$1"
+  if _claude_is_subcommand_handoff "${_cli_args[@]}"; then return 0; fi
+
+  local i flag="" value="" joined=0
+  for (( i=1; i <= $#_cli_args; i++ )); do
+    case "${_cli_args[$i]}" in
+      -n|--name|-r|--resume)
+        if (( i < $#_cli_args )) && [[ "${_cli_args[$i+1]}" != -* ]]; then
+          flag="${_cli_args[$i]}"
+          value="${_cli_args[$i+1]}"
+        fi
+        break
+        ;;
+      --name=*|--resume=*)
+        flag="${_cli_args[$i]%%=*}"
+        value="${_cli_args[$i]#*=}"
+        joined=1
+        break
+        ;;
+    esac
+  done
+  if [[ "$value" != *+* ]]; then return 0; fi
+
+  local git_common checkout="$PWD"
+  git_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+  if [[ "${git_common:t}" == .git ]]; then checkout="${git_common:h}"; fi
+
+  local command=next
+  if [[ "$flag" == (-r|--resume) ]]; then command=resume; fi
+  local output code
+  output=$("$sessions_command" "$command" "$value" "$checkout")
+  code=$?
+  if (( code == 3 )); then return 0; fi
+  if (( code != 0 )); then return 1; fi
+
+  local name="$output" session_id=""
+  if [[ "$command" == resume ]]; then
+    session_id="${output%%$'\t'*}"
+    name="${output#*$'\t'}"
+  fi
+  local -a replacement
+  case "$command,$joined" in
+    next,0) replacement=( "$flag" "$name" ) ;;
+    next,1) replacement=( "$flag=$name" ) ;;
+    resume,0) replacement=( -n "$name" "$flag" "$session_id" ) ;;
+    resume,1) replacement=( -n "$name" "$flag=$session_id" ) ;;
+  esac
+  _cli_args[$i,$(( i + 1 - joined ))]=( "${replacement[@]}" )
+
+  local prefix_on="" off=""
+  if [[ -t 2 && -z "${NO_COLOR:-}" ]]; then
+    prefix_on=$'\033[36m'
+    off=$'\033[0m'
+  fi
+  printf '%sclaude-bubble:%s session %s\n' "$prefix_on" "$off" "$name" >&2
+}
+
 function _claude_bubble_initialize() {
   emulate -L zsh
 

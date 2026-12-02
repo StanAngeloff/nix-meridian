@@ -1,11 +1,11 @@
-"""The reviews routine: pull requests waiting on Stan's review, as inbox items (items.py), from one GitHub search.
+"""The github-reviews routine: pull requests waiting on Stan's review, as inbox items (items.py), from one GitHub search.
 
 The search is GitHub's own `review-requested:@me`:
 open pull requests in the watched repositories with a review requested from him or from a team he is in, drafts left out.
 Each becomes an item keyed owner/name#number.
 Its revision is the latest of those requests, so one asked for again is offered again,
 and its answer is when he last put 👀 on the description, as the review-pr skill does when it starts.
-The item carries what its confirmation screen shows (reviews_screen.py): the pull request as it was at this poll.
+The item carries what its confirmation screen shows (github_reviews_screen.py): the pull request as it was at this poll.
 Each watched repository's entry (entries/<owner>--<name>.nix) gives the session's checkout, name, prompt and profile,
 {{repository}} and {{number}} filled in as the schedule fills {{output}} and {{run}}.
 """
@@ -156,6 +156,6 @@ def main(config_path: Path, command: str) -> None:
         timeout=60,
     ).stdout
     for record in to_items(
-        json.loads(output), repositories, [command, "screen", "reviews"]
+        json.loads(output), repositories, [command, "screen", "github-reviews"]
     ):
         print(json.dumps(record, ensure_ascii=False))

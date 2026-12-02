@@ -1,9 +1,10 @@
 # The inbox: what wants Stan's attention arrives as windows under the tmux inbox's header,
 # each opening a Claude Code session there, at once or after a confirmation screen (main.py, core.py).
 # Routines find what is due, each on its own timer:
-# sessions at fixed times (routines/schedule), the review requests on GitHub (routines/reviews).
+# sessions at fixed times (routines/schedule), the review requests on GitHub (routines/github-reviews),
+# and the reviews of Stan's own pull requests there (routines/github-feedback).
 # Each routine adds itself to nix-meridian.claude.inbox.routines, and the core runs it.
-{ claude-bubble }:
+{ claude-bubble, claude-sessions }:
 {
   config,
   lib,
@@ -20,6 +21,7 @@ let
       links = import ../footer-links.nix;
     };
     inherit (claude-bubble) notification;
+    inherit claude-sessions;
   };
 
   routineType = types.submodule {
@@ -45,7 +47,8 @@ in
 {
   imports = [
     (import ./routines/schedule { inherit claude-inbox; })
-    (import ./routines/reviews { inherit claude-inbox; })
+    (import ./routines/github-reviews { inherit claude-inbox; })
+    (import ./routines/github-feedback { inherit claude-inbox; })
   ];
 
   options.nix-meridian.claude.inbox.routines = mkOption {

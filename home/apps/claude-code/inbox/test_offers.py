@@ -10,7 +10,7 @@ import offers
 class OfferTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.offers = Path(self.directory.name) / "reviews"
+        self.offers = Path(self.directory.name) / "github-reviews"
 
     def tearDown(self):
         self.directory.cleanup()

@@ -1,6 +1,7 @@
-# The reviews routine: pull requests waiting on Stan's review, found every five minutes by a GitHub search (./reviews.py),
-# each offered in the inbox behind its confirmation screen (./reviews_screen.py).
-# Every file in ./entries declares one watched repository under nix-meridian.claude.reviews, named owner--name.nix for it.
+# The github-reviews routine: pull requests waiting on Stan's review,
+# found every five minutes by a GitHub search (./github_reviews.py),
+# each offered in the inbox behind its confirmation screen (./github_reviews_screen.py).
+# Every file in ./entries declares one watched repository under nix-meridian.claude.github-reviews, named owner--name.nix for it.
 { claude-inbox }:
 {
   config,
@@ -10,7 +11,7 @@
 }:
 let
   inherit (lib) mkOption types;
-  reviews = config.nix-meridian.claude.reviews;
+  reviews = config.nix-meridian.claude.github-reviews;
 
   reviewType = types.submodule (
     { name, ... }:
@@ -46,7 +47,7 @@ let
   );
 
   # The watched repositories as the routine reads them, by owner/name.
-  reviewsFile = pkgs.writeText "claude-inbox-reviews.json" (
+  reviewsFile = pkgs.writeText "claude-inbox-github-reviews.json" (
     builtins.toJSON {
       repositories = lib.mapAttrs' (
         _: review: lib.nameValuePair review.repository (removeAttrs review [ "repository" ])
@@ -55,14 +56,14 @@ let
   );
 in
 {
-  options.nix-meridian.claude.reviews = mkOption {
+  options.nix-meridian.claude.github-reviews = mkOption {
     type = types.attrsOf reviewType;
     default = { };
     description = "Repositories whose review requests open in the tmux inbox, by name.";
   };
 
   config = {
-    nix-meridian.claude.reviews =
+    nix-meridian.claude.github-reviews =
       lib.mapAttrs'
         (file: _: lib.nameValuePair (lib.removeSuffix ".nix" file) (import (./entries + "/${file}")))
         (
@@ -78,17 +79,17 @@ in
       [
         {
           assertion = lib.allUnique repositories;
-          message = "nix-meridian.claude.reviews: a repository is watched twice: ${toString repositories}";
+          message = "nix-meridian.claude.github-reviews: a repository is watched twice: ${toString repositories}";
         }
       ];
 
     nix-meridian.claude.inbox.routines = lib.mkIf (reviews != { }) {
-      reviews = {
+      github-reviews = {
         description = "review requests on GitHub";
         command = [
           (lib.getExe claude-inbox)
           "routine"
-          "reviews"
+          "github-reviews"
           "${reviewsFile}"
         ];
         timer.OnCalendar = "*:0/5";

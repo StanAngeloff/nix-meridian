@@ -1,6 +1,7 @@
-"""Claude Code sessions by name: whether a review has been taken up, in an inbox window or by hand, and how to get back.
+"""Claude Code sessions by name: whether an inbox item has been taken up, in its window or by hand, how to get back,
+and which number the next session of a name takes (names.py).
 
-A running session names itself in ~/.claude/sessions/<pid>.json.
+A running session names itself in ~/.claude/sessions/<pid>.json, with its status and when that last changed.
 Each session also writes its name into its transcript as a "custom-title" record every time it starts,
 so the name outlives it: ~/.claude/projects/<project>/<id>.jsonl,
 with the sessions of a worktree in a project folder of their own.
@@ -29,9 +30,8 @@ class Session:
     id: str
     name: str
     live: bool
-    active_at: (
-        datetime  # now for a live session; else when its transcript was last written
-    )
+    # For a live session, now while it works, else when it stopped; for a past one, when its transcript was last written.
+    active_at: datetime
     status: str = ""  # busy or idle, for a live session
 
 
@@ -56,13 +56,21 @@ def live_sessions(claude_path: Path, name: str) -> list[Session]:
             continue
         if not Path("/proc", path.stem).exists():
             continue
+        status = record.get("status", "")
+        changed = record.get("statusUpdatedAt")
+        # An idle session was last active when it went idle; one in any other status, busy or in a shell, is at work.
+        active_at = (
+            datetime.fromtimestamp(changed / 1000, timezone.utc)
+            if status == "idle" and isinstance(changed, (int, float))
+            else datetime.now(timezone.utc)
+        )
         sessions.append(
             Session(
                 id=record.get("sessionId", ""),
                 name=record["name"],
                 live=True,
-                active_at=datetime.now(timezone.utc),
-                status=record.get("status", ""),
+                active_at=active_at,
+                status=status,
             )
         )
     return sessions

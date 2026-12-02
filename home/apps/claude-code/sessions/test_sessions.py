@@ -89,6 +89,28 @@ class FindTest(unittest.TestCase):
         )
         self.assertEqual(sessions.latest(found).id, "fff")
 
+    def test_a_running_session_was_last_active_when_it_stopped_working(self):
+        stopped = 1_796_000_000_000
+        for status, expected in (
+            ("idle", stopped / 1000),
+            ("busy", None),
+            ("shell", None),
+        ):
+            record = {
+                "sessionId": "fff",
+                "name": "x-review-pr-123",
+                "status": status,
+                "statusUpdatedAt": stopped,
+            }
+            (self.claude / "sessions" / f"{os.getpid()}.json").write_text(
+                json.dumps(record)
+            )
+            (found,) = sessions.live_sessions(self.claude, "x-review-pr-123")
+            if expected:
+                self.assertEqual(found.active_at.timestamp(), expected)
+            else:
+                self.assertGreater(found.active_at.timestamp(), stopped / 1000)
+
     def test_a_session_file_whose_process_has_gone_does_not_count(self):
         record = {"sessionId": "ggg", "name": "x-review-pr-123"}
         (self.claude / "sessions" / "999999999.json").write_text(json.dumps(record))

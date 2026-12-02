@@ -2,8 +2,8 @@ import unittest
 
 import draw
 import items
-import reviews
-import reviews_screen
+import github_reviews
+import github_reviews_screen
 
 REPOSITORIES = {
     "acme/webapp": {
@@ -55,8 +55,8 @@ def response(*nodes: dict) -> dict:
 
 
 def one(*nodes: dict) -> items.Item:
-    (record,) = reviews.to_items(
-        response(*nodes), REPOSITORIES, ["claude-inbox", "screen", "reviews"]
+    (record,) = github_reviews.to_items(
+        response(*nodes), REPOSITORIES, ["claude-inbox", "screen", "github-reviews"]
     )
     return items.from_record(record)
 
@@ -98,7 +98,7 @@ class ItemsTest(unittest.TestCase):
         self.assertEqual(item.session.prompt, "/review acme/webapp#123 {keep}")
         self.assertEqual(item.session.profile, "work")
         self.assertEqual(item.label, "review request #123")
-        self.assertEqual(item.confirm, ["claude-inbox", "screen", "reviews"])
+        self.assertEqual(item.confirm, ["claude-inbox", "screen", "github-reviews"])
         tools = one(node(number=7, repository="acme/tools"))
         self.assertEqual(
             (tools.session.name, tools.session.prompt),
@@ -106,21 +106,21 @@ class ItemsTest(unittest.TestCase):
         )
 
     def test_an_unwatched_repository_and_empty_nodes_are_left_out(self):
-        found = reviews.to_items(
+        found = github_reviews.to_items(
             response({}, node(repository="other/thing")), REPOSITORIES, []
         )
         self.assertEqual(found, [])
 
     def test_search_terms(self):
         self.assertEqual(
-            reviews.search_terms(["acme/webapp", "acme/tools"]),
+            github_reviews.search_terms(["acme/webapp", "acme/tools"]),
             "is:pr is:open review-requested:@me -is:draft repo:acme/webapp repo:acme/tools",
         )
 
 
 class ScreenTest(unittest.TestCase):
     def test_draws_the_pull_request_as_it_did(self):
-        (record,) = reviews.to_items(response(node()), REPOSITORIES, [])
+        (record,) = github_reviews.to_items(response(node()), REPOSITORIES, [])
         request = {
             "item": record["details"]
             | {
@@ -132,7 +132,7 @@ class ScreenTest(unittest.TestCase):
             "profiles": ["work", "personal"],
             "profile": "work",
         }
-        canvas = reviews_screen.ReviewScreen(request).paint(100, 30)
+        canvas = github_reviews_screen.ReviewScreen(request).paint(100, 30)
         rows = [canvas.text(y) for y in range(30)]
         self.assertIn("Review requested", rows[0])
         self.assertIn("acme/webapp #123", rows[2])

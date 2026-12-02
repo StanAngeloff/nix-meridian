@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import stat
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -45,6 +46,18 @@ def past(at: datetime) -> sessions.Session:
     return sessions.Session("old", "x-review-pr-123", False, at)
 
 
+def round_item(revision=T) -> items.Item:
+    """An item whose every offer starts a new session, sc-4242/finish then #2 and on."""
+    return items.Item(
+        key="acme/webapp#77",
+        title="Speed up the export",
+        session=items.Session("/srv/code/webapp", "sc-4242+finish", "/finish", "work"),
+        revision=revision,
+        heading="Approved",
+        confirm=["screen"],
+    )
+
+
 class ShouldOfferTest(unittest.TestCase):
     def test_an_item_nothing_answered(self):
         self.assertTrue(core.should_offer(item(), None, [], False))
@@ -70,6 +83,28 @@ class ShouldOfferTest(unittest.TestCase):
         self.assertFalse(core.should_offer(item(), None, [running], False))
         self.assertFalse(core.should_offer(item(), None, [], True))
 
+    def test_a_new_round_whatever_sessions_of_its_kind_did(self):
+        idle = sessions.Session(
+            "id", "sc-4242/finish#2", True, T - timedelta(hours=1), "idle"
+        )
+        self.assertTrue(core.should_offer(round_item(), None, [idle], True))
+        # One busy when the news came may never have seen it, so it answers nothing; nor does a past one.
+        busy = sessions.Session(
+            "id", "sc-4242/finish#2", True, T + timedelta(minutes=1), "busy"
+        )
+        self.assertTrue(core.should_offer(round_item(), None, [busy], True))
+        later = sessions.Session("old", "sc-4242/finish", False, T + timedelta(days=1))
+        self.assertTrue(core.should_offer(round_item(), None, [later], False))
+        # The routine's answer and the offer still do.
+        self.assertFalse(
+            core.should_offer(round_item(), T + timedelta(minutes=5), [], False)
+        )
+
+    def test_no_new_round_while_its_screen_still_shows(self):
+        self.assertFalse(
+            core.should_offer(round_item(), None, [], True, screen_open=True)
+        )
+
 
 class NamesTest(unittest.TestCase):
     def test_window_name_as_cc_names_it(self):
@@ -79,13 +114,35 @@ class NamesTest(unittest.TestCase):
         self.assertEqual(core.window_name(item(title="  ")), "webapp@x-review-pr-123")
 
     def test_a_window_open_for_the_session(self):
-        names = ["webapp@x-review-pr-1230[Other]", "-- Inbox --", "tools@x-something"]
-        self.assertFalse(core.window_open(names, "x-review-pr-123"))
+        windows = [
+            ("webapp@x-review-pr-1230[Other]", True),
+            ("-- Inbox --", False),
+            ("tools@x-something", False),
+        ]
+        self.assertFalse(core.window_open(windows, "x-review-pr-123"))
         self.assertTrue(
-            core.window_open(names + ["webapp@x-review-pr-123[Fix]"], "x-review-pr-123")
+            core.window_open(
+                windows + [("webapp@x-review-pr-123[Fix]", False)], "x-review-pr-123"
+            )
         )
         self.assertTrue(
-            core.window_open(["webapp@x-review-pr-123#2"], "x-review-pr-123")
+            core.window_open([("webapp@x-review-pr-123#2", False)], "x-review-pr-123")
+        )
+
+    def test_a_window_that_shows_its_confirmation_screen(self):
+        windows = [("webapp@sc-4242/finish[Speed up]", False)]
+        self.assertTrue(core.window_open(windows, "sc-4242/finish"))
+        self.assertFalse(core.window_open(windows, "sc-4242/finish", screen=True))
+        self.assertTrue(
+            core.window_open(
+                [("webapp@sc-4242/finish", True)], "sc-4242/finish", screen=True
+            )
+        )
+
+    def test_a_round_goes_by_the_name_of_its_kind(self):
+        self.assertEqual(core.session_name(round_item()), "sc-4242/finish")
+        self.assertEqual(
+            core.window_name(round_item()), "webapp@sc-4242/finish[Speed up the export]"
         )
 
 
@@ -126,6 +183,17 @@ class SessionArgumentsTest(unittest.TestCase):
         running = sessions.Session("live", "x-review-pr-123", True, T)
         self.assertIsNone(core.session_arguments(item(), "work", [running], "uuid"))
 
+    def test_a_round_starts_the_next_of_its_kind_whatever_runs(self):
+        found = [
+            sessions.Session("a", "sc-4242/start", False, T),
+            sessions.Session("b", "sc-4242/finish", False, T),
+            sessions.Session("c", "sc-4242/finish#2", True, T),
+        ]
+        self.assertEqual(
+            core.session_arguments(round_item(), "work", found, "uuid"),
+            ["-P", "work", "-n", "sc-4242/finish#3", "--session-id", "uuid", "/finish"],
+        )
+
 
 def executable(path: Path, text: str) -> str:
     # The build's sandbox has no /usr/bin/env, so the stand-ins name bash by its path.
@@ -151,7 +219,8 @@ class PollAndOpenTest(unittest.TestCase):
         tmux = executable(
             bin_path / "tmux",
             f'printf "%s\\n" "$*" >> {self.log}/tmux; '
-            'if [ "$1" = display ]; then printf "sock\\t%%9\\n"; fi\n',
+            'if [ "$1" = display ]; then printf "sock\\t%%9\\n"; fi; '
+            f'if [ "$1" = list-panes ] && [ -e {self.log}/panes ]; then cat {self.log}/panes; fi\n',
         )
         systemd_run = executable(
             bin_path / "systemd-run", f'printf "%s\\n" "$@" > {self.log}/notification\n'
@@ -209,7 +278,7 @@ class PollAndOpenTest(unittest.TestCase):
         } | changes
 
     def offered_path(self) -> Path:
-        return offers.path(core.offers_path("reviews"), "acme/webapp#123")
+        return offers.path(core.offers_path("github-reviews"), "acme/webapp#123")
 
     def set_screen(self, script: str) -> None:
         screen = executable(Path(self.directory.name) / "bin" / "screen", script)
@@ -232,7 +301,7 @@ class PollAndOpenTest(unittest.TestCase):
         # The same name in another checkout's project is not this review.
         self.past_transcript("-srv-code-other", "elsewhere")
         self.routine_prints(self.record(revision="2099-01-01T00:00:00Z"))
-        core.poll(self.config, "reviews", self.routine)
+        core.poll(self.config, "github-reviews", self.routine)
         offer = offers.load(self.offered_path())
         self.assertEqual([known["id"] for known in offer.sessions], ["old"])
         self.set_screen(
@@ -247,7 +316,7 @@ class PollAndOpenTest(unittest.TestCase):
 
     def test_a_session_started_meanwhile_sends_the_screen_back_up(self):
         self.routine_prints(self.record())
-        core.poll(self.config, "reviews", self.routine)
+        core.poll(self.config, "github-reviews", self.routine)
         record = {"sessionId": "live", "name": "x-review-pr-123", "status": "busy"}
         live = self.claude / "sessions" / f"{os.getpid()}.json"
         runs = Path(self.directory.name) / "runs"
@@ -265,7 +334,7 @@ class PollAndOpenTest(unittest.TestCase):
 
     def test_the_pane_loses_its_name_when_the_screen_cannot_start(self):
         self.routine_prints(self.record())
-        core.poll(self.config, "reviews", self.routine)
+        core.poll(self.config, "github-reviews", self.routine)
         raw = json.loads(self.offered_path().read_text())
         raw["item"]["confirm"] = ["/nonexistent/screen"]
         self.offered_path().write_text(json.dumps(raw))
@@ -279,8 +348,8 @@ class PollAndOpenTest(unittest.TestCase):
 
     def test_a_poll_offers_once_then_again_for_a_newer_revision(self):
         self.routine_prints(self.record())
-        core.poll(self.config, "reviews", self.routine)
-        offer = offers.read(core.offers_path("reviews"), "acme/webapp#123")
+        core.poll(self.config, "github-reviews", self.routine)
+        offer = offers.read(core.offers_path("github-reviews"), "acme/webapp#123")
         self.assertEqual(offer.record["title"], "Speed up the export")
         window = (self.log / "tmux-inbox").read_text().splitlines()
         self.assertEqual(
@@ -309,11 +378,11 @@ class PollAndOpenTest(unittest.TestCase):
         )
 
         (self.log / "tmux-inbox").unlink()
-        core.poll(self.config, "reviews", self.routine)
+        core.poll(self.config, "github-reviews", self.routine)
         self.assertFalse((self.log / "tmux-inbox").exists())
 
         self.routine_prints(self.record(revision="2099-01-01T00:00:00Z"))
-        core.poll(self.config, "reviews", self.routine)
+        core.poll(self.config, "github-reviews", self.routine)
         self.assertTrue((self.log / "tmux-inbox").exists())
         self.assertIn("Review requested again", (self.log / "notification").read_text())
 
@@ -328,11 +397,13 @@ class PollAndOpenTest(unittest.TestCase):
         other["session"] = other["session"] | {"name": "x-review-pr-124"}
         self.routine_prints(self.record(), other)
         with self.assertRaises(SystemExit) as raised:
-            core.poll(self.config, "reviews", self.routine)
+            core.poll(self.config, "github-reviews", self.routine)
         self.assertIn("acme/webapp#123", str(raised.exception))
-        self.assertIsNone(offers.read(core.offers_path("reviews"), "acme/webapp#123"))
+        self.assertIsNone(
+            offers.read(core.offers_path("github-reviews"), "acme/webapp#123")
+        )
         self.assertIsNotNone(
-            offers.read(core.offers_path("reviews"), "acme/webapp#124")
+            offers.read(core.offers_path("github-reviews"), "acme/webapp#124")
         )
 
     def test_a_failing_routine_ends_the_poll_in_one_line(self):
@@ -340,8 +411,205 @@ class PollAndOpenTest(unittest.TestCase):
             executable(Path(self.directory.name) / "bin" / "failing", "exit 3\n")
         ]
         with self.assertRaises(SystemExit) as raised:
-            core.poll(self.config, "reviews", failing)
+            core.poll(self.config, "github-reviews", failing)
         self.assertIn("exit 3", str(raised.exception))
+
+    def round_record(self, **changes) -> dict:
+        return (
+            self.record(
+                key="acme/webapp#77",
+                heading="Approved",
+                summary="acme/webapp#77 · @alice",
+                link="https://github.com/acme/webapp/pull/77",
+                session={
+                    "checkout": "/srv/code/webapp",
+                    "name": "sc-4242+finish",
+                    "prompt": "/finish",
+                    "profile": "work",
+                },
+            )
+            | changes
+        )
+
+    def transcript(self, session_id: str, title: str) -> None:
+        folder = self.claude / "projects" / "-srv-code-webapp"
+        folder.mkdir(parents=True, exist_ok=True)
+        record = {"type": "custom-title", "customTitle": title}
+        (folder / f"{session_id}.jsonl").write_text(
+            json.dumps(record, separators=(",", ":")) + "\n"
+        )
+
+    def test_a_problem_is_a_notification_once_then_the_item_once_it_has_gone(self):
+        self.routine_prints(self.round_record(problem="No journal for sc-4242"))
+        core.poll(self.config, "github-feedback", self.routine)
+        self.assertFalse((self.log / "tmux-inbox").exists())
+        notification = (self.log / "notification").read_text().splitlines()
+        self.assertEqual(
+            notification[-6:],
+            [
+                "",
+                "",
+                "https://github.com/acme/webapp/pull/77",
+                "Speed up the export",
+                "Approved · acme/webapp#77 · @alice",
+                "No journal for sc-4242",
+            ],
+        )
+        (self.log / "notification").unlink()
+        core.poll(self.config, "github-feedback", self.routine)
+        self.assertFalse((self.log / "notification").exists())
+        self.routine_prints(self.round_record(problem="2 journals match: a, b"))
+        core.poll(self.config, "github-feedback", self.routine)
+        self.assertIn("2 journals match", (self.log / "notification").read_text())
+        self.assertFalse((self.log / "tmux-inbox").exists())
+        self.routine_prints(self.round_record())
+        core.poll(self.config, "github-feedback", self.routine)
+        window = (self.log / "tmux-inbox").read_text().splitlines()
+        self.assertEqual(window[2], "webapp@sc-4242/finish[Speed up the export]")
+
+    def test_a_round_starts_the_next_session_of_its_kind_beside_one_still_open(self):
+        self.transcript("kick", "sc-4242/start")
+        self.transcript("first", "sc-4242/finish")
+        idle_since = datetime(2098, 12, 31, tzinfo=timezone.utc).timestamp() * 1000
+        record = {
+            "sessionId": "second",
+            "name": "sc-4242/finish#2",
+            "status": "idle",
+            "statusUpdatedAt": idle_since,
+        }
+        (self.claude / "sessions" / f"{os.getpid()}.json").write_text(
+            json.dumps(record)
+        )
+        # Newer than both earlier rounds, the open one idle since before it.
+        self.routine_prints(self.round_record(revision="2099-01-01T00:00:00Z"))
+        core.poll(self.config, "github-feedback", self.routine)
+        offer_path = offers.path(core.offers_path("github-feedback"), "acme/webapp#77")
+        # No keyword for sc-4242/finish, which cc would read as the story's own, sc-4242's.
+        self.assertFalse((core.state_home() / "claude-cc" / "keywords").exists())
+        notification = (self.log / "notification").read_text().splitlines()
+        self.assertEqual(notification[-1], "Approved · acme/webapp#77 · @alice")
+        screen_input = Path(self.directory.name) / "screen-input"
+        raw = json.loads(offer_path.read_text())
+        raw["item"]["confirm"] = [
+            executable(
+                Path(self.directory.name) / "bin" / "screen",
+                f'cat > {screen_input}; echo \'{{"decision": "start"}}\'\n',
+            )
+        ]
+        offer_path.write_text(json.dumps(raw))
+        with mock.patch.object(core, "start") as start:
+            core.open_offer(self.config, offer_path)
+        session = json.loads(screen_input.read_text())["session"]
+        self.assertEqual(
+            (session["name"], session["state"]), ("sc-4242/finish#3", "new")
+        )
+        self.assertEqual(
+            [found["name"] for found in session["open"]], ["sc-4242/finish#2"]
+        )
+        arguments = start.call_args.args[3]
+        self.assertEqual(
+            arguments[:5], ["-P", "work", "-n", "sc-4242/finish#3", "--session-id"]
+        )
+        self.assertEqual(offers.load(offer_path).session_name, "sc-4242/finish#3")
+        # Resuming the item goes back to the round its window started.
+        import main
+
+        with mock.patch.object(core, "start") as start:
+            main.resume(self.config, "github-feedback", None)
+        self.assertEqual(
+            start.call_args.args[3],
+            ["-P", "work", "-n", "sc-4242/finish#3", "-r", arguments[5]],
+        )
+
+    def test_resuming_a_round_while_another_of_its_kind_runs(self):
+        self.routine_prints(self.round_record())
+        core.poll(self.config, "github-feedback", self.routine)
+        offer_path = offers.path(core.offers_path("github-feedback"), "acme/webapp#77")
+        offer = offers.load(offer_path)
+        offers.write(
+            offer.path,
+            offer.record,
+            offer.offered_at,
+            "first",
+            "work",
+            [],
+            "sc-4242/finish",
+        )
+        record = {"sessionId": "second", "name": "sc-4242/finish#2", "status": "busy"}
+        live = self.claude / "sessions" / f"{os.getpid()}.json"
+        live.write_text(json.dumps(record))
+        import main
+
+        with mock.patch.object(core, "start") as start:
+            main.resume(self.config, "github-feedback", None)
+        self.assertEqual(
+            start.call_args.args[3],
+            ["-P", "work", "-n", "sc-4242/finish", "-r", "first"],
+        )
+        live.write_text(
+            json.dumps(record | {"sessionId": "first", "name": "sc-4242/finish"})
+        )
+        with mock.patch.object(core, "start") as start, self.assertRaises(SystemExit):
+            main.resume(self.config, "github-feedback", None)
+        start.assert_not_called()
+
+    def test_a_problem_a_poll_records_while_the_screen_shows_stays(self):
+        self.routine_prints(self.round_record())
+        core.poll(self.config, "github-feedback", self.routine)
+        offer_path = offers.path(core.offers_path("github-feedback"), "acme/webapp#77")
+        # The poll that runs while the screen shows finds a second journal.
+        rewrite = (
+            "import json, sys; path = sys.argv[1]; raw = json.load(open(path)); "
+            "raw['problem'] = '2 journals match: a, b'; open(path, 'w').write(json.dumps(raw))"
+        )
+        raw = json.loads(offer_path.read_text())
+        raw["item"]["confirm"] = [
+            executable(
+                Path(self.directory.name) / "bin" / "screen",
+                f'cat >/dev/null; {sys.executable} -c "{rewrite}" {offer_path}; '
+                'echo \'{"decision": "start"}\'\n',
+            )
+        ]
+        offer_path.write_text(json.dumps(raw))
+        with mock.patch.object(core, "start"):
+            core.open_offer(self.config, offer_path)
+        offer = offers.load(offer_path)
+        self.assertEqual(
+            (offer.problem, offer.session_name),
+            ("2 journals match: a, b", "sc-4242/finish"),
+        )
+
+    def test_the_warning_names_the_latest_round_still_open(self):
+        found = [
+            sessions.Session("a", "sc-4242/finish#2", True, T, "idle"),
+            sessions.Session("b", "sc-4242/finish#3", True, T, "busy"),
+            sessions.Session("c", "sc-4242#4", True, T, "busy"),
+        ]
+        session = core.screen_session(round_item(), found)
+        self.assertEqual(session["name"], "sc-4242/finish#4")
+        self.assertEqual(
+            [found["name"] for found in session["open"]],
+            ["sc-4242/finish#3", "sc-4242/finish#2"],
+        )
+
+    def test_no_second_round_while_the_first_still_shows_its_screen(self):
+        self.routine_prints(self.round_record())
+        (self.log / "panes").write_text(
+            "webapp@sc-4242/finish[Speed up the export]\tapproved #77\n"
+        )
+        core.poll(self.config, "github-feedback", self.routine)
+        self.assertFalse((self.log / "tmux-inbox").exists())
+        (self.log / "panes").write_text(
+            "webapp@sc-4242/finish[Speed up the export]\t\n"
+        )
+        core.poll(self.config, "github-feedback", self.routine)
+        self.assertTrue((self.log / "tmux-inbox").exists())
+
+    def test_a_screen_without_a_label_is_still_marked(self):
+        with mock.patch.dict(os.environ, {"TMUX_PANE": "%7"}):
+            core.mark_pane(self.config.tools["tmux"], items.from_record(self.record()))
+        calls = (self.log / "tmux").read_text().splitlines()
+        self.assertIn("set -p -t %7 @inbox-item acme/webapp#123", calls)
 
     def test_no_keyword_file_for_a_name_cc_cuts_to_nothing(self):
         core.save_keyword(
@@ -365,8 +633,8 @@ class PollAndOpenTest(unittest.TestCase):
 
     def test_the_window_runs_the_screen_then_starts_what_it_decided(self):
         self.routine_prints(self.record())
-        core.poll(self.config, "reviews", self.routine)
-        offer_path = offers.path(core.offers_path("reviews"), "acme/webapp#123")
+        core.poll(self.config, "github-reviews", self.routine)
+        offer_path = offers.path(core.offers_path("github-reviews"), "acme/webapp#123")
         screen_input = Path(self.directory.name) / "screen-input"
         screen = executable(
             Path(self.directory.name) / "bin" / "screen",
@@ -383,7 +651,8 @@ class PollAndOpenTest(unittest.TestCase):
         self.assertEqual(arguments[4], "--session-id")
         request = json.loads(screen_input.read_text())
         self.assertEqual(
-            request["session"], {"name": "x-review-pr-123", "state": "none"}
+            request["session"],
+            {"name": "x-review-pr-123", "state": "none", "prompt": "/review"},
         )
         self.assertEqual(request["item"]["title"], "Speed up the export")
         self.assertEqual(offers.load(offer_path).session_id, arguments[5])
@@ -391,8 +660,8 @@ class PollAndOpenTest(unittest.TestCase):
 
     def test_a_dismissed_screen_starts_nothing_and_a_silent_one_fails(self):
         self.routine_prints(self.record())
-        core.poll(self.config, "reviews", self.routine)
-        offer_path = offers.path(core.offers_path("reviews"), "acme/webapp#123")
+        core.poll(self.config, "github-reviews", self.routine)
+        offer_path = offers.path(core.offers_path("github-reviews"), "acme/webapp#123")
         record = json.loads(offer_path.read_text())
         for answer, outcome in (('{"decision": "dismiss"}', None), ("", SystemExit)):
             screen = executable(

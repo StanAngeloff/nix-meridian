@@ -3,7 +3,8 @@
 # The relay starts it in a systemd unit of its own: waiting for the click can take hours, and outlasts the session.
 # A click opens the file when there is one; the Window button, or a click when there is no file,
 # brings up the session's tmux window and the terminal showing it.
-# Usage: claude-bubble-notification <tmux-socket> <tmux-pane> <file or ""> <title> <body>
+# The file may be a link, such as a pull request's, and with no pane there is no Window button.
+# Usage: claude-bubble-notification <tmux-socket or ""> <tmux-pane or ""> <file, link or ""> <title> <body>
 set -euo pipefail
 
 tmux_socket=$1
@@ -38,8 +39,11 @@ show_window() {
 # The app entry gives the notification its name and icon (bubble/package.nix).
 notification_args=(--app-name='Claude Code' --icon=@icon@ --hint=string:desktop-entry:@desktopEntry@)
 if [[ -n "$file_path" ]]; then
-	notification_args+=(--action=default=Open --action=open=Open --action=window=Window)
-else
+	notification_args+=(--action=default=Open --action=open=Open)
+	if [[ -n "$tmux_pane" ]]; then
+		notification_args+=(--action=window=Window)
+	fi
+elif [[ -n "$tmux_pane" ]]; then
 	notification_args+=(--action=default=Window --action=window=Window)
 fi
 

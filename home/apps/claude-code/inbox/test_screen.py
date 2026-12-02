@@ -68,6 +68,32 @@ class KeysTest(unittest.TestCase):
         s = screen.Screen(request(state="past"))
         self.assertEqual(s.hints()[0], ("⏎", "resume"))
 
+    def test_a_new_session_starts_beside_one_of_its_kind_still_open(self):
+        new = request()
+        new["session"] = {
+            "name": "sc-4242/finish#3",
+            "state": "new",
+            "open": [
+                {
+                    "name": "sc-4242/finish#2",
+                    "status": "busy",
+                    "active_at": "2026-12-01T10:00:00+00:00",
+                },
+                {
+                    "name": "sc-4242/finish",
+                    "status": "idle",
+                    "active_at": "2026-12-01T09:00:00+00:00",
+                },
+            ],
+        }
+        s = screen.Screen(new)
+        self.assertEqual(s.hints()[0], ("⏎", "start"))
+        self.assertEqual(s.key("\r"), {"decision": "start", "profile": "work"})
+        rows = [s.paint(100, 20).text(y) for y in range(20)]
+        self.assertIn(
+            "sc-4242/finish#3  ⚠ sc-4242/finish#2 and 1 more still open, busy", rows[17]
+        )
+
     def test_the_frame_draws_the_title_and_the_branches(self):
         canvas = screen.Screen(request(state="past")).paint(100, 20)
         rows = [canvas.text(y) for y in range(20)]

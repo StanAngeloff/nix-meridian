@@ -14,7 +14,7 @@ RECORD = {
         "prompt": "/review acme/webapp#123",
         "profile": "work",
     },
-    "confirm": ["claude-inbox", "screen", "reviews"],
+    "confirm": ["claude-inbox", "screen", "github-reviews"],
     "details": {"number": 123},
 }
 
@@ -29,7 +29,7 @@ class ParseTest(unittest.TestCase):
         self.assertIsNone(item.answered_at)
         self.assertEqual(item.session.profile, "work")
         self.assertIsNone(item.session.output)
-        self.assertEqual(item.confirm, ["claude-inbox", "screen", "reviews"])
+        self.assertEqual(item.confirm, ["claude-inbox", "screen", "github-reviews"])
         self.assertEqual(item.details, {"number": 123})
 
     def test_without_a_screen_it_starts_at_once(self):

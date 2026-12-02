@@ -55,7 +55,7 @@ let
     # Each profile's OAuth client metadata document lives on this repository's gh-pages branch; `make switch` publishes them.
     profilesOAuthClientsBaseUrl = "https://meridian.angeloff.name";
   };
-  # `cc inbox`: claude-inbox's commands (inbox/main.py), such as `cc inbox run reviews`.
+  # `cc inbox`: claude-inbox's commands (inbox/main.py), such as `cc inbox run github-reviews`.
   # claude-inbox comes from the profile: it is built with the bubble's notification, so the bubble cannot name its path.
   cc-inbox = pkgs.writeShellApplication {
     name = "cc-inbox";
@@ -71,8 +71,17 @@ let
   bubbleSettings = import ./bubble/bubble-settings.json.nix { inherit lib pkgs claude-arbiter; };
   # cc and _cc pass it as --model; bare `claude` reads it from settings.json, where every switch also resets what /model saved.
   baseModel = "claude-opus-5-5[1m]";
+  # Claude Code sessions by name: what a name with a + stands for in cc, and what the inbox looks for.
+  claude-sessions = pkgs.callPackage ./sessions/package.nix { };
   # The command every bubbled session starts through. See cc/package.nix.
-  claude-cc = pkgs.callPackage ./cc/package.nix { inherit claude-bubble bubbleSettings baseModel; };
+  claude-cc = pkgs.callPackage ./cc/package.nix {
+    inherit
+      claude-bubble
+      claude-sessions
+      bubbleSettings
+      baseModel
+      ;
+  };
 in
 {
   imports = [
@@ -94,7 +103,7 @@ in
     })
     ./mcp.nix
     (import ./notifications.nix { inherit claude-away; })
-    (import ./inbox { inherit claude-bubble; }) # scheduled sessions and review requests, offered in the tmux inbox
+    (import ./inbox { inherit claude-bubble claude-sessions; }) # scheduled sessions and pull requests, offered in the tmux inbox
     (import ./remote { inherit claude-cc; }) # phone remote access
     ./skills
   ];

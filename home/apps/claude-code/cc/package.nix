@@ -1,11 +1,14 @@
 # claude-cc: the command behind the cc alias, which starts every bubbled session.
-# It expands model aliases, picks the per-model effort and checks the session-name rule (../initialize.zsh),
-# then hands the arguments to the claude-bubble launcher. It is a zsh script because the rules in initialize.zsh are zsh.
+# It expands model aliases, picks the per-model effort, finds the session a name with a + stands for (claude-sessions)
+# and checks the session-name rule (../initialize.zsh), then hands the arguments to the claude-bubble launcher.
+# It is a zsh script because the rules in initialize.zsh are zsh.
 {
   lib,
   writeTextFile,
   zsh,
   claude-bubble,
+  # Finds the session a name with a + stands for (../sessions/main.py).
+  claude-sessions,
   bubbleSettings,
   baseModel,
 }:
@@ -37,6 +40,7 @@ writeTextFile {
 
     typeset -ga _cli_args=( "$@" )
     _claude_expand_model_aliases ${lib.escapeShellArg baseModel}
+    _claude_resolve_session_name ${lib.getExe claude-sessions} || exit
     _claude_bubble_initialize "''${_cli_args[@]}" || exit
     typeset -a bubble_command=( ${lib.getExe claude-bubble} ${lib.escapeShellArgs bubbleArgs} "''${_cli_args[@]}" )
     if [[ -z "$_claude_renamed_window_id" ]]; then exec "''${bubble_command[@]}"; fi

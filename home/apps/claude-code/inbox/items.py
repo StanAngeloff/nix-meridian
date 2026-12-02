@@ -10,11 +10,15 @@
      "summary": "acme/webapp#123 · @alice", optional: the rest of the notification's body
      "label": "review request #123",        optional: the pane's name in the navigator while the screen shows
      "icon": "pull-request",                optional: the pane's icon there, a name the navigator knows
-     "confirm": ["claude-inbox", "screen", "reviews"],
+     "confirm": ["claude-inbox", "screen", "github-reviews"],
                                             optional: the confirmation screen; without one the session starts at once
+     "problem": "No journal for sc-4242",   optional: why there is no session to offer; a notification says so instead
+     "link": "https://…/pull/123",          optional: the page a notification about the item opens
      "details": {…}}                        optional: whatever the confirmation screen draws, untouched by the core
 
 A session's output is a file the session is asked to write, opened when its notification is clicked.
+A session name with a + names a new session each time the item is offered (claude-sessions' names.py):
+sc-4242+finish starts sc-4242/finish, then sc-4242/finish#2 and on, where any other name resumes its one session.
 """
 
 import json
@@ -43,6 +47,8 @@ class Item:
     label: str = ""
     icon: str = ""
     confirm: list[str] | None = None
+    problem: str = ""
+    link: str = ""
     details: dict = field(default_factory=dict)
 
 
@@ -79,6 +85,8 @@ def from_record(record: dict) -> Item:
                 if record.get("confirm")
                 else None
             ),
+            problem=str(record.get("problem") or ""),
+            link=str(record.get("link") or ""),
             details=dict(record.get("details") or {}),
         )
     except (KeyError, TypeError, AttributeError) as error:
