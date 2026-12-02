@@ -231,7 +231,6 @@ class PollAndOpenTest(unittest.TestCase):
                 "tmux": tmux,
                 "systemd-run": systemd_run,
                 "notification": "/bin/notification",
-                "rg": shutil.which("rg") or "rg",
                 "direnv": "/bin/direnv",
             },
         )

@@ -72,12 +72,12 @@ def to_resume(spec: Spec, found: Iterable[sessions.Session]) -> sessions.Session
 
 
 def find(
-    claude_path: Path, spec: Spec, rg: str, prefix: str, since: float | None = None
+    claude_path: Path, spec: Spec, prefix: str, since: float | None = None
 ) -> list[sessions.Session]:
     """The sessions on the spec's base, running or past, as sessions.find finds them (prefix and since as there),
     by the names this scheme gives."""
     return [
         session
-        for session in sessions.find(claude_path, spec.base, rg, prefix, since)
+        for session in sessions.find(claude_path, spec.base, prefix, since)
         if on_base(session.name, spec.base)
     ]

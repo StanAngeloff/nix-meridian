@@ -6,7 +6,6 @@
   makeWrapper,
   writeText,
   direnv,
-  ripgrep,
   systemd,
   tmux,
   # The tmux navigator (../../tmux/navigator/package.nix): its painter draws the confirmation screens, its links.json links sc- stories.
@@ -27,7 +26,6 @@ let
       # The command is this package's own, known once it is installed.
       command = "@out@/bin/claude-inbox";
       tools = {
-        rg = lib.getExe ripgrep;
         tmux = lib.getExe tmux;
         direnv = lib.getExe direnv;
         systemd-run = "${systemd}/bin/systemd-run";
@@ -84,10 +82,7 @@ stdenv.mkDerivation {
   };
 
   nativeBuildInputs = [ makeWrapper ];
-  nativeCheckInputs = [
-    ripgrep
-    systemd
-  ];
+  nativeCheckInputs = [ systemd ];
 
   dontBuild = true;
 

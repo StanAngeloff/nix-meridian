@@ -42,7 +42,7 @@ class Config:
     command: str  # this program
     tools: dict[
         str, str
-    ]  # store paths: rg, tmux, direnv, systemd-run, systemd-analyze, systemctl, notification
+    ]  # store paths: tmux, direnv, systemd-run, systemd-analyze, systemctl, notification
 
 
 def load_config(path: Path) -> Config:
@@ -312,7 +312,7 @@ def poll(config: Config, routine: str, command: list[str]) -> None:
             spec = kind(item)
             prefix = sessions.project_prefix(item.session.checkout)
             if spec:
-                recorded = names.find(claude_path, spec, config.tools["rg"], prefix)
+                recorded = names.find(claude_path, spec, prefix)
                 found = [
                     session
                     for session in recorded
@@ -320,7 +320,7 @@ def poll(config: Config, routine: str, command: list[str]) -> None:
                 ]
             else:
                 recorded = found = sessions.find(
-                    claude_path, item.session.name, config.tools["rg"], prefix=prefix
+                    claude_path, item.session.name, prefix=prefix
                 )
             name = session_name(item)
             if not should_offer(
@@ -498,16 +498,10 @@ def current_sessions(
     spec = kind(item)
     prefix = sessions.project_prefix(item.session.checkout)
     if spec:
-        found = names.find(
-            sessions.claude_path(), spec, config.tools["rg"], prefix, since
-        )
+        found = names.find(sessions.claude_path(), spec, prefix, since)
     else:
         found = sessions.find(
-            sessions.claude_path(),
-            item.session.name,
-            config.tools["rg"],
-            prefix=prefix,
-            since=since,
+            sessions.claude_path(), item.session.name, prefix=prefix, since=since
         )
     seen = {session.id for session in found}
     for known in offer.sessions:

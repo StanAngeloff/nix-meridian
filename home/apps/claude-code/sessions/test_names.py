@@ -11,7 +11,6 @@ from pathlib import Path
 import names
 import sessions
 
-RG = shutil.which("rg") or "rg"
 T = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
 
 
@@ -108,7 +107,6 @@ class CommandTest(unittest.TestCase):
         self.code.mkdir()
         for module in ("main.py", "names.py", "sessions.py"):
             shutil.copy(Path(__file__).with_name(module), self.code)
-        (self.code / "config.json").write_text(json.dumps({"tools": {"rg": RG}}))
 
     def tearDown(self):
         self.directory.cleanup()

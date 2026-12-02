@@ -70,16 +70,13 @@ def resume(config, routine: str, key: str | None) -> None:
         if spec:
             latest = names.to_resume(
                 spec,
-                names.find(sessions.claude_path(), spec, config.tools["rg"], prefix),
+                names.find(sessions.claude_path(), spec, prefix),
             )
         else:
             latest = sessions.latest(
                 core.current_sessions(config, offer, item)
                 + sessions.find(
-                    sessions.claude_path(),
-                    item.session.name,
-                    config.tools["rg"],
-                    prefix=prefix,
+                    sessions.claude_path(), item.session.name, prefix=prefix
                 )
             )
         if latest is None:

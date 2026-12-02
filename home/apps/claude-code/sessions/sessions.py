@@ -2,10 +2,10 @@
 and which number the next session of a name takes (names.py).
 
 A running session names itself in ~/.claude/sessions/<pid>.json, with its status and when that last changed.
-Each session also writes its name into its transcript as a "custom-title" record every time it starts,
-so the name outlives it: ~/.claude/projects/<project>/<id>.jsonl,
-with the sessions of a worktree in a project folder of their own.
-The last such record is the session's name now.
+Each session also writes its name into its transcript as a "custom-title" record, so the name outlives it:
+~/.claude/projects/<project>/<id>.jsonl, with the sessions of a worktree in a project folder of their own.
+The last such record is the session's name now, and only the transcript's end is read for it,
+as Claude Code's own list of sessions to resume reads it: transcripts run to gigabytes all told.
 A name with a suffix is the same session, as cc cuts a session name for its window:
 x-review-pr-123#2 counts as x-review-pr-123, and x-review-pr-1230 does not.
 """
@@ -14,15 +14,16 @@ import glob
 import json
 import os
 import re
-import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 # Where cc cuts a session name for its window name (_claude_window_session_name in ../initialize.zsh).
 SUFFIX_MARKS = "+/@#.!?"
-# Transcripts handed to one ripgrep run.
-BATCH = 1000
+# How much of a transcript's end is read for its name: as much as Claude Code's own list of sessions to resume reads
+# (readSessionLite, LITE_READ_BUF_SIZE in 2.1.334). Claude Code writes a session's name again at exit and after
+# each compaction (reAppendSessionMetadataAtExit, reAppendSessionMetadataAfterCompaction) so that read finds it.
+TAIL = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -77,18 +78,21 @@ def live_sessions(claude_path: Path, name: str) -> list[Session]:
 
 
 def transcript_name(path: Path) -> str:
-    """The session's name now: its transcript's last custom-title record."""
+    """The session's name now: the last custom-title record in its transcript's last TAIL bytes, else none.
+    The first line read may be cut, and a cut line is no record."""
+    with path.open("rb") as transcript:
+        transcript.seek(max(0, transcript.seek(0, os.SEEK_END) - TAIL))
+        end = transcript.read()
     name = ""
-    with path.open(encoding="utf-8", errors="replace") as transcript:
-        for line in transcript:
-            if '"custom-title"' not in line:
-                continue
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue
-            if record.get("type") == "custom-title":
-                name = record.get("customTitle") or ""
+    for line in end.split(b"\n"):
+        if b'"custom-title"' not in line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict) and record.get("type") == "custom-title":
+            name = record.get("customTitle") or ""
     return name
 
 
@@ -114,29 +118,13 @@ def transcripts(claude_path: Path, prefix: str, since: float | None) -> list[Pat
 
 
 def past_sessions(
-    claude_path: Path, name: str, rg: str, prefix: str = "", since: float | None = None
+    claude_path: Path, name: str, prefix: str = "", since: float | None = None
 ) -> list[Session]:
-    """Sessions whose transcript ever carried that name, found by ripgrep, as there are thousands of transcripts:
+    """Sessions whose transcript carries that name now:
     only in the projects whose folder name starts with prefix, every project when it is empty,
     and only among the transcripts written at or after since when it is given."""
-    paths = transcripts(claude_path, prefix, since)
-    matches = []
-    # In batches, so thousands of transcripts never run past the length a command line may have.
-    for start in range(0, len(paths), BATCH):
-        found = subprocess.run(
-            [rg, "--files-with-matches", "--fixed-strings", "--no-ignore", "--hidden"]
-            + ["--regexp", f'"customTitle":"{name}', "--"]
-            + [str(path) for path in paths[start : start + BATCH]],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        if found.returncode not in (0, 1):
-            raise RuntimeError(f"rg failed: {found.stderr.strip()}")
-        matches += found.stdout.splitlines()
     sessions = []
-    for line in matches:
-        path = Path(line)
+    for path in transcripts(claude_path, prefix, since):
         try:
             current = transcript_name(path)
             active_at = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
@@ -151,14 +139,14 @@ def past_sessions(
 
 
 def find(
-    claude_path: Path, name: str, rg: str, prefix: str = "", since: float | None = None
+    claude_path: Path, name: str, prefix: str = "", since: float | None = None
 ) -> list[Session]:
     """Every session by that name, a running one before its own transcript (see past_sessions for prefix and since)."""
     live = live_sessions(claude_path, name)
     running = {session.id for session in live}
     return live + [
         session
-        for session in past_sessions(claude_path, name, rg, prefix, since)
+        for session in past_sessions(claude_path, name, prefix, since)
         if session.id not in running
     ]
 

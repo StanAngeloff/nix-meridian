@@ -1,14 +1,10 @@
 import json
 import os
-import shutil
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
 
 import sessions
-
-RG = shutil.which("rg") or "rg"
 
 
 class SameNameTest(unittest.TestCase):
@@ -57,7 +53,7 @@ class FindTest(unittest.TestCase):
         self.transcript("aaa", "x-review-pr-123")
         self.transcript("bbb", "x-review-pr-123", "renamed later")
         self.transcript("cdc", "x-review-pr-1230")
-        found = sessions.find(self.claude, "x-review-pr-123", RG)
+        found = sessions.find(self.claude, "x-review-pr-123")
         self.assertEqual([session.id for session in found], ["aaa"])
         self.assertFalse(found[0].live)
 
@@ -68,14 +64,14 @@ class FindTest(unittest.TestCase):
         worktree.mkdir()
         self.transcript("ddd", "x-review-pr-123#2", project=worktree)
         self.assertEqual(
-            [s.id for s in sessions.find(self.claude, "x-review-pr-123", RG)], ["ddd"]
+            [s.id for s in sessions.find(self.claude, "x-review-pr-123")], ["ddd"]
         )
 
     def test_a_sub_agent_transcript_does_not(self):
         nested = self.project / "eee" / "subagents"
         nested.mkdir(parents=True)
         self.transcript("agent-1", "x-review-pr-123", project=nested)
-        self.assertEqual(sessions.find(self.claude, "x-review-pr-123", RG), [])
+        self.assertEqual(sessions.find(self.claude, "x-review-pr-123"), [])
 
     def test_a_running_session_comes_first_and_once(self):
         self.transcript("fff", "x-review-pr-123")
@@ -83,7 +79,7 @@ class FindTest(unittest.TestCase):
         (self.claude / "sessions" / f"{os.getpid()}.json").write_text(
             json.dumps(record)
         )
-        found = sessions.find(self.claude, "x-review-pr-123", RG)
+        found = sessions.find(self.claude, "x-review-pr-123")
         self.assertEqual(
             [(s.id, s.live, s.status) for s in found], [("fff", True, "idle")]
         )
@@ -114,7 +110,7 @@ class FindTest(unittest.TestCase):
     def test_a_session_file_whose_process_has_gone_does_not_count(self):
         record = {"sessionId": "ggg", "name": "x-review-pr-123"}
         (self.claude / "sessions" / "999999999.json").write_text(json.dumps(record))
-        self.assertEqual(sessions.find(self.claude, "x-review-pr-123", RG), [])
+        self.assertEqual(sessions.find(self.claude, "x-review-pr-123"), [])
 
     def test_narrowed_to_a_checkouts_projects_and_to_recent_transcripts(self):
         other = self.claude / "projects" / "-srv-code-other"
@@ -123,26 +119,38 @@ class FindTest(unittest.TestCase):
         self.transcript("theirs", "x-review-pr-123", project=other)
         prefix = sessions.project_prefix("/srv/code/webapp/")
         self.assertEqual(prefix, "-srv-code-webapp")
-        narrowed = sessions.find(self.claude, "x-review-pr-123", RG, prefix=prefix)
+        narrowed = sessions.find(self.claude, "x-review-pr-123", prefix=prefix)
         self.assertEqual([s.id for s in narrowed], ["mine"])
-        later = sessions.find(self.claude, "x-review-pr-123", RG, since=4_000_000_000)
+        later = sessions.find(self.claude, "x-review-pr-123", since=4_000_000_000)
         self.assertEqual(later, [])
 
-    def test_many_transcripts_go_to_ripgrep_in_batches(self):
-        for index in range(5):
-            self.transcript(f"s{index}", "x-review-pr-123")
-        with mock.patch.object(sessions, "BATCH", 2):
-            found = sessions.find(self.claude, "x-review-pr-123", RG)
-        self.assertEqual(
-            sorted(s.id for s in found), [f"s{index}" for index in range(5)]
+    def test_only_the_transcripts_end_is_read_for_its_name(self):
+        path = self.project / "jjj.jsonl"
+        title = {"type": "custom-title", "customTitle": "x-review-pr-123"}
+        filler = json.dumps({"type": "user", "message": {"content": "x" * 1000}})
+        later = [json.dumps(title, separators=(",", ":"))] + [filler] * 20
+        # A name given long ago, then renamed: only the last record near the end counts.
+        path.write_text(
+            "\n".join(
+                [json.dumps(title | {"customTitle": "old-name"})]
+                + [filler] * 400
+                + later
+            )
+            + "\n"
         )
+        self.assertGreater(path.stat().st_size, sessions.TAIL)
+        self.assertEqual(sessions.transcript_name(path), "x-review-pr-123")
+        self.assertEqual(
+            [s.id for s in sessions.find(self.claude, "x-review-pr-123")], ["jjj"]
+        )
+        self.assertEqual(sessions.find(self.claude, "old-name"), [])
 
     def test_latest_is_the_one_active_last(self):
         old = self.transcript("hhh", "x-review-pr-123")
         os.utime(old, (1_000_000_000, 1_000_000_000))
         self.transcript("iii", "x-review-pr-123#2")
         self.assertEqual(
-            sessions.latest(sessions.find(self.claude, "x-review-pr-123", RG)).id,
+            sessions.latest(sessions.find(self.claude, "x-review-pr-123")).id,
             "iii",
         )
         self.assertIsNone(sessions.latest([]))

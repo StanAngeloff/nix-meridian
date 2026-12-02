@@ -4,14 +4,7 @@
   stdenv,
   python3,
   makeWrapper,
-  writeText,
-  ripgrep,
 }:
-let
-  config = writeText "claude-sessions-config.json" (
-    builtins.toJSON { tools.rg = lib.getExe ripgrep; }
-  );
-in
 stdenv.mkDerivation {
   pname = "claude-sessions";
   version = "0";
@@ -29,7 +22,6 @@ stdenv.mkDerivation {
   };
 
   nativeBuildInputs = [ makeWrapper ];
-  nativeCheckInputs = [ ripgrep ];
 
   dontBuild = true;
 
@@ -44,7 +36,6 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm644 -t $out/share/claude-sessions main.py names.py sessions.py
-    install -Dm644 ${config} $out/share/claude-sessions/config.json
     makeWrapper ${python3}/bin/python3 $out/bin/claude-sessions --add-flags $out/share/claude-sessions/main.py
     runHook postInstall
   '';
