@@ -602,6 +602,104 @@ class ShellTest(Fixture):
         self.assertEqual([b.label for b in self.scan()], ["$ sleep 600"])
 
 
+def wrapped(command):
+    """A shell's command line as Claude Code starts a Bash call, a ! command or a monitor (2.1.330)."""
+    quoted = command.replace("'", "'\"'\"'")
+    return [
+        "/nix/store/x-bash/bin/bash",
+        "-c",
+        "source /home/u/.claude/shell-snapshots/snapshot-bash-1.sh 2>/dev/null || true"
+        f" && eval '{quoted}' < /dev/null && pwd -P >| /tmp/claude-1a2b-cwd",
+    ]
+
+
+def monitor_call(command, description):
+    return {
+        "type": "assistant",
+        "message": {
+            "stop_reason": "tool_use",
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "toolu_m",
+                    "name": "Monitor",
+                    "input": {
+                        "command": command,
+                        "description": description,
+                        "timeout_ms": 600000,
+                    },
+                }
+            ],
+        },
+    }
+
+
+class MonitorTest(Fixture):
+    def children(self, *pids):
+        with open(f"{self.proc}/50/task/50/children", "w") as handle:
+            handle.write(" ".join(pids) + " ")
+
+    def monitor(self, pid, command, output="socket:[80349167]"):
+        self.process(
+            pid, "bash", [], started=NOW - 5, command=wrapped(command), output=output
+        )
+
+    def calls(self, *entries):
+        self.lines(f"{self.directory}.jsonl", entries, at=NOW)
+
+    def test_a_monitor_shows_its_description_then_ticks_when_it_ends(self):
+        self.monitor("70", "bash watch-master-jobs.sh 60")
+        self.children("70")
+        self.calls(monitor_call("bash watch-master-jobs.sh 60", "master jobs"))
+        [branch] = self.scan()
+        self.assertEqual(
+            (branch.kind, branch.label, branch.running),
+            ("monitor", "master jobs", True),
+        )
+        self.gone("70")
+        [branch] = self.scan(now=NOW + 2)
+        self.assertEqual((branch.running, branch.ended_at), (False, NOW + 2))
+        self.assertEqual(self.scan(now=NOW + 2 + LINGER + 1), [])
+
+    def test_a_command_with_quotes_and_lines_is_matched_as_claude_code_quotes_it(
+        self,
+    ):
+        command = "tail -f log |\n  grep --line-buffered 'ERROR'"
+        self.monitor("70", command)
+        self.children("70")
+        self.calls(monitor_call(command, "errors in log"))
+        self.assertEqual([b.label for b in self.scan()], ["errors in log"])
+
+    def test_a_server_or_a_shell_writing_to_a_task_file_is_never_a_monitor(self):
+        # An MCP server writes to a socket too; a Bash call's or a ! command's shell writes to its task's file.
+        self.process(
+            "71",
+            "node",
+            [],
+            started=STARTED,
+            command=["node", "mcp-server.mjs"],
+            output="socket:[1]",
+        )
+        self.monitor(
+            "72",
+            "tail -f /dev/null",
+            output="/tmp/claude-1000/-repo/S1/tasks/b9.output",
+        )
+        self.children("71", "72")
+        self.calls(monitor_call("tail -f /dev/null", "idle"))
+        # The shell started within the current turn, so it is the foreground call's and not drawn either.
+        self.assertEqual(self.scan(), [])
+
+    def test_a_monitor_started_again_is_called_by_the_latest_description(self):
+        self.calls(
+            monitor_call("tail -f log", "first watch"),
+            monitor_call("tail -f log", "second watch"),
+        )
+        self.monitor("70", "tail -f log")
+        self.children("70")
+        self.assertEqual([b.label for b in self.scan()], ["second watch"])
+
+
 class RobustnessTest(Fixture):
     def test_garbage_everywhere_never_raises(self):
         self.write(f"{self.directory}/subagents/agent-x.meta.json", "[1, 2", at=NOW)

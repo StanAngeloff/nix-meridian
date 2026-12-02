@@ -1,5 +1,5 @@
 """What a Claude Code session runs beside its own turn, drawn under its pane: sub-agents (nested up to MAX_DEPTH),
-workflows, and shells started in the background.
+workflows, shells started in the background, and monitors.
 
 All of it comes from what Claude Code itself writes as it goes (2.1.325),
 not from hooks, whose sub-agent events are lossy, nor from the screen:
@@ -18,6 +18,10 @@ not from hooks, whose sub-agent events are lossy, nor from the screen:
     workflows/scripts/<name>-<run>.js, written as the run starts; workflows/<run>.json, written only once it has ended.
 - A shell in the background is a child of the Claude Code process writing to tasks/<id>.output,
   as the shell of a foreground Bash call does too; the transcript records the background one's ID as backgroundTaskId.
+  A ! command's shell writes to such a file as well.
+- A monitor is a child of the Claude Code process too, started the same way as a Bash call's shell (bash -c "… eval '<command>' …"),
+  but it writes to a socket, as Claude Code's MCP servers do.
+  Only the transcript tells it apart: the Monitor call that started it, with that command and a description.
 
 Every look is bounded: a JSON file is parsed again only when its size or modification time changed,
 a transcript or a journal is read from where the last look ended (or near its end, the first time), and nothing is written.
@@ -48,6 +52,7 @@ SPAWN_LOOKS = 5  # how many looks a nested agent's parent is searched for before
 INTERRUPTED = "[Request interrupted by user"  # "…]" or "… for tool use]"
 BACKGROUND_TASK = re.compile(r'"backgroundTaskId"\s*:\s*"(\w+)"')
 TASK_OUTPUT = re.compile(r"/tasks/(\w+)\.output$")
+MONITOR = "Monitor"  # the tool, as a transcript's tool_use names it
 LABEL_WIDTH = 60  # of a shell's command
 SHELLS = {"bash", "sh", "zsh", "dash"}
 # Programs that start the real command in a child of their own: bwrap's sandbox (Plannotator runs in one), a timeout,
@@ -238,14 +243,51 @@ def process_start(pid: str, root: str) -> float:
     return boot + int(fields[19]) / os.sysconf("SC_CLK_TCK")
 
 
-def task_id(pid: str, root: str) -> str:
-    """The task whose output file the process writes to, as Claude Code's shells do, else nothing."""
+def output(pid: str, root: str) -> str:
+    """Where the process writes: a file's path, "socket:[…]", else nothing."""
     try:
-        target = os.readlink(f"{root}/{pid}/fd/1")
+        return os.readlink(f"{root}/{pid}/fd/1")
     except OSError:
         return ""
+
+
+def task_id(target: str) -> str:
+    """The task whose output file a process writes to, as Claude Code's shells do, else nothing."""
     match = TASK_OUTPUT.search(target)
     return match[1] if match else ""
+
+
+def monitor_calls(line: str) -> dict[str, str]:
+    """The Monitor calls in a transcript line: each one's command, with its description."""
+    calls = {}
+    for entry in parsed([line]):
+        if entry.get("type") != "assistant":
+            continue
+        content = (entry.get("message") or {}).get("content")
+        for part in content if isinstance(content, list) else []:
+            if not isinstance(part, dict) or part.get("name") != MONITOR:
+                continue
+            arguments = part.get("input")
+            if part.get("type") != "tool_use" or not isinstance(arguments, dict):
+                continue
+            command = arguments.get("command")
+            description = arguments.get("description")
+            if isinstance(command, str) and command:
+                calls[command] = description if isinstance(description, str) else ""
+    return calls
+
+
+def started_by(script: str, command: str) -> bool:
+    """Whether a shell's command line runs command as Claude Code wraps it: eval '…', each ' in it written '"'"'."""
+    return "eval '" + command.replace("'", "'\"'\"'") + "'" in script
+
+
+def raw_command_line(pid: str, root: str) -> str:
+    try:
+        with open(f"{root}/{pid}/cmdline", "rb") as handle:
+            return handle.read().decode(errors="replace")
+    except OSError:
+        return ""
 
 
 def command_of(pid: str, root: str, depth: int = 0) -> str:
@@ -328,6 +370,13 @@ class SessionState:
     workflows: dict[str, WorkflowRun] = field(default_factory=dict)
     workflows_listed: tuple[int, int] | None = None
     shells: dict[str, Shell] = field(default_factory=dict)
+    monitor_calls: dict[str, str] = field(
+        default_factory=dict
+    )  # a Monitor call's command → its description, the latest call's
+    command_lines: dict[str, str] = field(
+        default_factory=dict
+    )  # of the children writing to a socket, by process
+    monitors: dict[str, Shell] = field(default_factory=dict)  # by process
 
 
 class Scanner:
@@ -675,11 +724,17 @@ class Scanner:
         if state.transcript is not None:
             for line in state.transcript.lines():
                 state.background_ids.update(BACKGROUND_TASK.findall(line))
+                if f'"{MONITOR}"' in line:
+                    state.monitor_calls.update(monitor_calls(line))
         alive: dict[str, str] = {}
+        sockets: list[str] = []
         for child in processes.children(claude_pid, self.proc_root):
-            task = task_id(child, self.proc_root)
+            target = output(child, self.proc_root)
+            task = task_id(target)
             if task:
                 alive[task] = child
+            elif target.startswith("socket:"):
+                sockets.append(child)
         for task, pid in alive.items():
             shell = state.shells.get(task)
             if shell is None:
@@ -717,6 +772,49 @@ class Scanner:
                         "shell", task, f"$ {shell.label}", shell.running, shell.ended_at
                     )
                 )
+        return branches + self.scan_monitors(state, sockets, now, linger)
+
+    def scan_monitors(
+        self, state: SessionState, sockets: list[str], now: float, linger: float
+    ) -> list[Branch]:
+        """The children writing to a socket that a Monitor call started, by their description;
+        each child's command line is read once, and only once the session has made a Monitor call.
+        """
+        alive: set[str] = set()
+        if state.monitor_calls:
+            state.command_lines = {
+                pid: state.command_lines.get(pid)
+                or raw_command_line(pid, self.proc_root)
+                for pid in sockets
+            }
+            for pid, script in state.command_lines.items():
+                monitor = state.monitors.get(pid)
+                if monitor is None or not monitor.running:
+                    command = next(
+                        (
+                            command
+                            for command in state.monitor_calls
+                            if started_by(script, command)
+                        ),
+                        None,
+                    )
+                    if command is None:
+                        continue
+                    label = state.monitor_calls[command] or command.splitlines()[0]
+                    state.monitors[pid] = Shell(label[:LABEL_WIDTH])
+                alive.add(pid)
+        branches = []
+        for pid, monitor in list(state.monitors.items()):
+            if monitor.running and pid not in alive:
+                monitor.running, monitor.ended_at = False, now
+            if monitor.running or now - monitor.ended_at <= linger:
+                branches.append(
+                    Branch(
+                        "monitor", pid, monitor.label, monitor.running, monitor.ended_at
+                    )
+                )
+            else:
+                del state.monitors[pid]
         return branches
 
 
