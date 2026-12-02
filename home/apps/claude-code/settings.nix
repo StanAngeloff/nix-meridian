@@ -137,6 +137,9 @@ let
     # Idle compaction summarizes a 200K+ token conversation left idle for about 54 minutes, before its one-hour prompt cache expires.
     # Keep the conversation whole: compact only when context fills, or by hand.
     idleCompaction = false;
+    # Auto-compact only as the context nears the 1M window of the [1m] models.
+    # Since 2.1.334 the "auto" window stops near 400K on them, and with telemetry off that already applies here.
+    autoCompactWindow = 1000000;
     spellcheck = {
       enabled = true;
       language = config.nix-meridian.language.locale;
