@@ -45,6 +45,7 @@ POWERLINE_ARROW = "\ue0b0"
 DOT = "●"
 TICK = "✓"  # a branch that ended (agents.py), in the read shade, for the linger time
 CROSS = "✗"  # one that was stopped instead, in the blocked shade, for the same time
+WATCHING = "◎"  # a monitor while it runs, in its label's grey: it waits for events rather than working
 # Most agent rows an expanded workflow shows (Space); a last row counts the rest.
 WORKFLOW_ROWS = 20
 ELLIPSIS = "…"
@@ -330,17 +331,20 @@ class RowPainter:
         self.c.put(x, y, glyph, fg, self.bg)
 
     def branch(self, x: int, y: int, branch: Branch) -> None:
-        """A branch's dot (its tick once ended, its cross once stopped) at x, its label after it, and a workflow's
-        progress against the right edge when there is room for both."""
+        """A branch's dot (a running monitor's WATCHING, its tick once ended, its cross once stopped) at x,
+        its label after it, and a workflow's progress against the right edge when there is room for both.
+        """
         if branch.kind != "more":
             dots = DOT_ON_CYAN if self.on_cyan else DOT_ON_DARK
-            if branch.running:
-                glyph, state = DOT, "working"
+            if branch.running and branch.kind == "monitor":
+                glyph, fg = WATCHING, self.secondary_fg
+            elif branch.running:
+                glyph, fg = DOT, dots["working"]
             elif branch.stopped:
-                glyph, state = CROSS, "blocked"
+                glyph, fg = CROSS, dots["blocked"]
             else:
-                glyph, state = TICK, "read"
-            self.c.put(x, y, glyph, dots[state], self.bg)
+                glyph, fg = TICK, dots["read"]
+            self.c.put(x, y, glyph, fg, self.bg)
         x += 2
         width = self.c.cols - x - 1
         detail = branch.detail

@@ -197,6 +197,16 @@ class BranchTest(unittest.TestCase):
             canvas.cells[3][draw.CONTENT_X + 6][1], draw.DOT_ON_CYAN["blocked"]
         )
 
+    def test_a_running_monitor_is_drawn_watching_in_its_labels_grey_then_ticks(self):
+        canvas = self.frame([Branch("monitor", "70", "CI checks", True)])
+        self.assertEqual(
+            canvas.text(3).rstrip(), f"   ╵    └─ {draw.WATCHING} CI checks"
+        )
+        dot, label = (canvas.cells[3][draw.CONTENT_X + x][1] for x in (6, 8))
+        self.assertEqual(dot, label)
+        canvas = self.frame([Branch("monitor", "70", "CI checks", False, ended_at=1.0)])
+        self.assertEqual(canvas.text(3).rstrip(), f"   ╵    └─ {draw.TICK} CI checks")
+
     def test_a_branch_under_a_pane_with_panes_after_it_keeps_that_panes_line(self):
         agent = Branch("agent", "a1", "research", True)
         first = Pane("%1", "claude", "~", "✳ Do it", "working", branches=[agent])
