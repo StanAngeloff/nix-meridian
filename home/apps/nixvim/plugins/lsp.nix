@@ -74,9 +74,6 @@
               formatting.command = [ "nixpkgs-fmt" ];
             };
           };
-          tailwindcss = {
-            enable = true;
-          };
           terraformls = {
             enable = true;
           };
