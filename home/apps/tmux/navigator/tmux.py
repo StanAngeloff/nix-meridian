@@ -20,20 +20,23 @@ MIN_WINDOW_WIDTH = (
     "@navigator-min-width"  # narrower windows, such as the phone's, get no column
 )
 
-TIMEOUT_SECONDS = 2
+# How long a tmux command may take before it counts as failed. While the machine swaps hard, tmux can take seconds to
+# answer, and a command given up on leaves its work undone, such as a window left without its column.
+# The limit is for a server that never answers.
+TIMEOUT_SECONDS = 30
 
 
 class TmuxError(Exception):
     pass
 
 
-def tmux(*arguments: str) -> str:
+def tmux(*arguments: str, timeout: float = TIMEOUT_SECONDS) -> str:
     try:
         result = subprocess.run(
             ["tmux", *arguments],
             capture_output=True,
             text=True,
-            timeout=TIMEOUT_SECONDS,
+            timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise TmuxError(str(error)) from error
@@ -47,9 +50,10 @@ def option(name: str) -> str:
 
 
 def number_option(name: str, default: int) -> int:
+    """The option as a number; the default when it is unset, not a number, or tmux did not answer."""
     try:
         return int(option(name) or default)
-    except ValueError:
+    except (ValueError, TmuxError):
         return default
 
 

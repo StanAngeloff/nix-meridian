@@ -78,60 +78,72 @@ def run() -> None:
     # Hide the cursor, ask tmux for focus events and for the mouse in SGR form, drags included (1002), and clear.
     os.write(1, b"\x1b[?25l\x1b[?1004h\x1b[?1002h\x1b[?1006h\x1b[2J")
     previous_frame = ""
+    # The list and the canvas of the last frame drawn, which keys act on; none until the first frame.
+    sessions: list[model.Session] = []
+    canvas: draw.Canvas | None = None
     while True:
+        # A tmux command that fails or does not answer in time, as can happen while the machine swaps hard,
+        # costs this frame only: the last one stays on screen and the next turn asks again.
+        # A server that goes away closes this pane, and its SIGHUP ends the navigator.
         try:
             snapshot = read_snapshot(home)
-        except TmuxError:
-            return  # the server is gone
-        scanner.attach(snapshot.sessions, time.time(), linger)
-        # The status bar's widgets: handed to tmux only when they change, and drawn at once the first time and when the
-        # profile changes, as a window switch should not wait for the bar's own 5-second refresh.
-        open_window = snapshot.pane_windows.get(own_pane, "")
-        profile = window_profile(snapshot, open_window)
-        widget_text = sampler.read(profile)
-        if widget_text != shown_widgets:
-            tmux("set", "-g", WIDGETS, widget_text)
-            if not shown_widgets or profile != shown_profile:
-                control.refresh_status()
-            shown_widgets, shown_profile = widget_text, profile
-        focused = own_pane in snapshot.active_panes
-        # Away from the navigator, the cursor rests on the open window, where it starts when focus comes back.
-        if not focused or cursor.window not in model.window_order(snapshot.sessions):
-            cursor.window = open_window
-        # The key hints show only on ?, and go with focus, so the next focus starts without them; so does grouping.
-        if not focused:
-            cursor.help = False
-            cursor.pane = ""
-        # While a window is dragged, the list shows it where it would drop, every window numbered as after the drop.
-        drag = cursor.drag
-        if drag and drag.window not in model.window_order(snapshot.sessions):
-            cursor.drag = drag = None
-        sessions, dragging = snapshot.sessions, ""
-        if drag and drag.position != drag.origin:
-            sessions = model.reordered(
-                snapshot.sessions, drag.window, drag.position, base_index
+            scanner.attach(snapshot.sessions, time.time(), linger)
+            # The status bar's widgets: handed to tmux only when they change, and drawn at once the first time and when the
+            # profile changes, as a window switch should not wait for the bar's own 5-second refresh.
+            open_window = snapshot.pane_windows.get(own_pane, "")
+            profile = window_profile(snapshot, open_window)
+            widget_text = sampler.read(profile)
+            if widget_text != shown_widgets:
+                tmux("set", "-g", WIDGETS, widget_text)
+                if not shown_widgets or profile != shown_profile:
+                    control.refresh_status()
+                shown_widgets, shown_profile = widget_text, profile
+            focused = own_pane in snapshot.active_panes
+            # Away from the navigator, the cursor rests on the open window, where it starts when focus comes back.
+            if not focused or cursor.window not in model.window_order(
+                snapshot.sessions
+            ):
+                cursor.window = open_window
+            # The key hints show only on ?, and go with focus, so the next focus starts without them; so does grouping.
+            if not focused:
+                cursor.help = False
+                cursor.pane = ""
+            # While a window is dragged, the list shows it where it would drop, every window numbered as after the drop.
+            drag = cursor.drag
+            if drag and drag.window not in model.window_order(snapshot.sessions):
+                cursor.drag = drag = None
+            sessions, dragging = snapshot.sessions, ""
+            if drag and drag.position != drag.origin:
+                sessions = model.reordered(
+                    snapshot.sessions, drag.window, drag.position, base_index
+                )
+                dragging = drag.window
+            size = os.get_terminal_size(0)
+            view = draw.View(
+                open_window,
+                cursor.window,
+                focused,
+                dragging,
+                cursor.help,
+                expanded=frozenset(cursor.expanded),
+                cursor_pane=cursor.pane,
             )
-            dragging = drag.window
-        size = os.get_terminal_size(0)
-        view = draw.View(
-            open_window,
-            cursor.window,
-            focused,
-            dragging,
-            cursor.help,
-            expanded=frozenset(cursor.expanded),
-            cursor_pane=cursor.pane,
-        )
-        hints = draw.GROUP_HINTS if cursor.pane and focused else None
-        canvas = draw.draw(sessions, view, size.columns, size.lines, link_rules, hints)
-        frame = canvas.to_ansi()
-        if frame != previous_frame:
-            os.write(1, frame.encode())
-            if not previous_frame:
-                tmux("wait-for", "-S", control.drawn_channel(own_pane))
-            previous_frame = frame
+            hints = draw.GROUP_HINTS if cursor.pane and focused else None
+            canvas = draw.draw(
+                sessions, view, size.columns, size.lines, link_rules, hints
+            )
+            frame = canvas.to_ansi()
+            if frame != previous_frame:
+                os.write(1, frame.encode())
+                if not previous_frame:
+                    tmux("wait-for", "-S", control.drawn_channel(own_pane))
+                previous_frame = frame
+        except TmuxError:
+            pass
 
-        ready, _, _ = select.select([0, wake_read], [], [], POLL_SECONDS)
+        # Keys wait until a frame is on screen to act on.
+        watched = [0, wake_read] if canvas else [wake_read]
+        ready, _, _ = select.select(watched, [], [], POLL_SECONDS)
         if wake_read in ready:
             os.read(wake_read, 512)
         if 0 not in ready:

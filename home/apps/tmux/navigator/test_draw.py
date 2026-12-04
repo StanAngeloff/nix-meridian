@@ -582,6 +582,24 @@ class ScrollTest(unittest.TestCase):
         self.assertTrue(any("notes" in line for line in shown))
         self.assertTrue(any("more" in line for line in shown))
 
+    def test_the_more_rows_count_every_line_they_hide(self):
+        # One session of one-pane windows: a header, then a name and a pane line per window, none of them blank.
+        windows = [
+            Window(f"@{i}", i, f"window {i}", [Pane(f"%{i}", "zsh", f"~/{i}")])
+            for i in range(1, 8)
+        ]
+        sessions = [Session("default", windows)]
+        total = 1 + 2 * len(windows)
+        marker = re.compile(r"[↑↓] ([0-9]+) more")
+        for cursor in ("@2", "@4", "@6"):
+            canvas = render(cursor=cursor, focused=True, rows=6, sessions=sessions)
+            rows = [canvas.text(y).strip() for y in range(6)]
+            hidden = sum(
+                int(marker.search(row)[1]) for row in rows if marker.search(row)
+            )
+            shown = sum(1 for row in rows if row and not marker.search(row))
+            self.assertEqual(hidden + shown, total, cursor)
+
 
 if __name__ == "__main__":
     unittest.main()

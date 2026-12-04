@@ -676,13 +676,14 @@ def draw(
         if line.window_id:
             c.targets[row] = (line.window_id, line.pane_id)
     hidden_below = max(0, len(lines) - top - list_rows)
+    # A marker row takes the place of the line drawn there, so it counts that line too.
     if top:
         c.fill(0, 0, cols, TERMINAL_BG)
-        c.put(cols - 12, 0, f"↑ {top} more", DIM)
+        c.put(cols - 12, 0, f"↑ {top + 1} more", DIM)
         c.targets.pop(0, None)
     if hidden_below:
         c.fill(0, list_rows - 1, cols, TERMINAL_BG)
-        c.put(cols - 12, list_rows - 1, f"↓ {hidden_below} more", DIM)
+        c.put(cols - 12, list_rows - 1, f"↓ {hidden_below + 1} more", DIM)
         c.targets.pop(list_rows - 1, None)
     if footer_rows:
         draw_hints(c, list_rows, hints)

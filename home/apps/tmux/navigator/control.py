@@ -19,6 +19,8 @@ from tmux import option, tmux
 DEFAULT_WIDTH = 36
 DEFAULT_MIN_WINDOW_WIDTH = 100
 SEPARATOR = model.FIELD_SEPARATOR
+# How long opening waits for the navigator's first frame before it gives the other windows their placeholders.
+FIRST_FRAME_SECONDS = 2
 
 
 def navigator_command() -> list[str]:
@@ -76,6 +78,20 @@ def window_width(window_id: str) -> int:
     return int(tmux("display", "-p", "-t", window_id, "#{window_width}"))
 
 
+def tiled_pane(window_id: str) -> str:
+    """A pane of the window that is not floating, to split a column off or join one to.
+
+    The window as a target names its active pane, and a column split off a focused floating pane, such as the tig float,
+    floats too, in half of the float's box.
+    """
+    for pane_id, floating in panes(
+        ["-t", window_id], f"#{{pane_id}}{SEPARATOR}#{{pane_floating_flag}}"
+    ):
+        if floating != "1":
+            return pane_id
+    return window_id
+
+
 def add_column(window_id: str, command: list[str]) -> str:
     """Splits a column off the window's left edge, without moving focus or unzooming the window."""
     zoomed, zoomed_pane = tmux(
@@ -88,7 +104,7 @@ def add_column(window_id: str, command: list[str]) -> str:
         "-l",
         str(column_width()),
         "-t",
-        window_id,
+        tiled_pane(window_id),
         "-P",
         "-F",
         "#{pane_id}",
@@ -162,7 +178,7 @@ def install(window_id: str) -> str | None:
             "-s",
             navigator,
             "-t",
-            window_id,
+            tiled_pane(window_id),
         )
         try:
             give_placeholder(old_window)
@@ -207,7 +223,7 @@ def toggle(pressed_pane: str, client: str, session: str) -> None:
         # anything else, so populating at once held up the navigator's first frame by a few hundred milliseconds.
         if navigator:
             try:
-                tmux("wait-for", drawn_channel(navigator))
+                tmux("wait-for", drawn_channel(navigator), timeout=FIRST_FRAME_SECONDS)
             except TmuxError:
                 pass  # no frame within the timeout: populate anyway
         populate(session)
