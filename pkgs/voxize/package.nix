@@ -21,11 +21,13 @@
   ibm-plex,
 }:
 let
-  version = "0.4.2";
+  version = "0.5.0";
   python = python313;
   # Voxize Remote's Android client as the release signed it; `voxize-remote setup-client` installs it.
+  # Not every release ships one: 0.5.0 has none, the 0.4.2 client still pairs with it.
+  remoteApkVersion = "0.4.2";
   remoteApk = fetchurl {
-    url = "https://github.com/Flemma-Dev/voxize/releases/download/v${version}/voxize-remote-${version}.apk";
+    url = "https://github.com/Flemma-Dev/voxize/releases/download/v${remoteApkVersion}/voxize-remote-${remoteApkVersion}.apk";
     hash = "sha256-3YQLWjLFy7YX3E8Ft3s1c+hYlBWtZDw+JqiSDGNGvJo=";
   };
   runtimeLibs = [
@@ -56,7 +58,7 @@ python.pkgs.buildPythonApplication rec {
     owner = "Flemma-Dev";
     repo = "voxize";
     rev = "v${version}";
-    hash = "sha256-x6ADE4crefsalE1inB4EJJ4NYlHpIW6rqnnbtcLqxnA=";
+    hash = "sha256-UZa5S6OjLRTH9XPe2rUSFZtwArjp79rrcCgdN2xdCIo=";
   };
 
   buildInputs = runtimeDeps;
