@@ -67,7 +67,9 @@ class Branch:
     """Work a Claude Code session runs beside its own turn, drawn under its pane: a sub-agent, a workflow, a shell
     started in the background, or a monitor (agents.py)."""
 
-    kind: str  # "agent", "workflow", "shell" or "monitor"
+    kind: (
+        str  # "agent", "workflow", "shell", "timer" (a shell that sleeps) or "monitor"
+    )
     key: str  # the same thing from one look to the next: an agent ID, a workflow run, a shell's task, a monitor's process
     label: str
     running: bool

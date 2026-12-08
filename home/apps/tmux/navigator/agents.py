@@ -19,6 +19,7 @@ not from hooks, whose sub-agent events are lossy, nor from the screen:
 - A shell in the background is a child of the Claude Code process writing to tasks/<id>.output,
   as the shell of a foreground Bash call does too; the transcript records the background one's ID as backgroundTaskId.
   A ! command's shell writes to such a file as well.
+  A shell whose command is a sleep is a timer, drawn as the time it wakes: when the sleep started, plus how long it sleeps.
 - A monitor is a child of the Claude Code process too, started the same way as a Bash call's shell (bash -c "… eval '<command>' …"),
   but it writes to a socket, as Claude Code's MCP servers do.
   Only the transcript tells it apart: the Monitor call that started it, with that command and a description.
@@ -28,8 +29,10 @@ a transcript or a journal is read from where the last look ended (or near its en
 """
 
 import json
+import math
 import os
 import re
+import time
 from dataclasses import dataclass, field
 
 import processes
@@ -58,6 +61,9 @@ SHELLS = {"bash", "sh", "zsh", "dash"}
 # Programs that start the real command in a child of their own: bwrap's sandbox (Plannotator runs in one), a timeout,
 # setsid. A shell's label is the command below them.
 WRAPPERS = {"bwrap", "timeout", "setsid"}
+SLEEP = "sleep"
+# What a sleep's duration may end in, as GNU sleep reads it; it sleeps for the sum of its arguments.
+SLEEP_UNITS = {"s": 1, "m": 60, "h": 60 * 60, "d": 24 * 60 * 60}
 
 
 def signature(path: str) -> tuple[int, int] | None:
@@ -290,12 +296,12 @@ def raw_command_line(pid: str, root: str) -> str:
         return ""
 
 
-def command_of(pid: str, root: str, depth: int = 0) -> str:
-    """The command a process runs, seen through WRAPPERS to the program they started."""
+def program_of(pid: str, root: str, depth: int = 0) -> str:
+    """The process a process runs its command in, seen through WRAPPERS to the program they started."""
     children = processes.children(pid, root)
     if processes.command_name(pid, root) in WRAPPERS and children and depth < 4:
-        return command_of(children[0], root, depth + 1)
-    return command_line(pid, root)
+        return program_of(children[0], root, depth + 1)
+    return pid
 
 
 def command_line(pid: str, root: str) -> str:
@@ -309,6 +315,41 @@ def command_line(pid: str, root: str) -> str:
         return ""
     text = " ".join([os.path.basename(arguments[0])] + arguments[1:])
     return text[:LABEL_WIDTH]
+
+
+def sleep_seconds(arguments: list[str]) -> float:
+    """How long GNU sleep sleeps given its arguments, each a number with an optional unit; 0 when it can't tell."""
+    total = 0.0
+    for argument in arguments:
+        unit = argument[-1:] if argument[-1:] in SLEEP_UNITS else "s"
+        number = argument[:-1] if argument[-1:] in SLEEP_UNITS else argument
+        try:
+            seconds = float(number) * SLEEP_UNITS[unit]
+        except ValueError:
+            return 0.0
+        if not math.isfinite(seconds) or seconds < 0:
+            return 0.0  # infinity, or something sleep refuses
+        total += seconds
+    return total
+
+
+def wakes_at(pid: str, root: str) -> float:
+    """When a sleep ends, in seconds since the epoch; 0 for any other process, or a sleep that never ends."""
+    if processes.command_name(pid, root) != SLEEP:
+        return 0.0
+    seconds = sleep_seconds(
+        [a for a in raw_command_line(pid, root).split("\0") if a][1:]
+    )
+    started = process_start(pid, root)
+    return started + seconds if seconds and started else 0.0
+
+
+def clock(at: float, now: float) -> str:
+    """A moment as a clock shows it: the time alone today, with the day's name on any other day."""
+    moment = time.localtime(at)
+    if moment[:3] == time.localtime(now)[:3]:
+        return time.strftime("%H:%M", moment)
+    return time.strftime("%a %H:%M", moment)
 
 
 @dataclass
@@ -349,6 +390,7 @@ class Shell:
     label: str
     running: bool = True
     ended_at: float = 0.0
+    wakes_at: float = 0.0  # when the sleep it runs ends; 0 while it runs anything else
 
 
 @dataclass
@@ -750,28 +792,36 @@ class Scanner:
                     continue
                 shell = state.shells[task] = Shell("")
             # The command the shell runs, or the shell itself when it has replaced itself with its one command.
-            command = next(
+            program = next(
                 (
-                    command_of(grandchild, self.proc_root)
+                    program_of(grandchild, self.proc_root)
                     for grandchild in processes.children(pid, self.proc_root)
                 ),
                 "",
             )
+            command = command_line(program, self.proc_root) if program else ""
             if (
                 not command
                 and processes.command_name(pid, self.proc_root) not in SHELLS
             ):
-                command = command_of(pid, self.proc_root)
-            shell.label = command or shell.label or "shell"
+                program = program_of(pid, self.proc_root)
+                command = command_line(program, self.proc_root)
+            if command:
+                shell.label = command
+                shell.wakes_at = wakes_at(program, self.proc_root)
+            shell.label = shell.label or "shell"
         branches = []
         for task, shell in state.shells.items():
             if shell.running and task not in alive:
                 shell.running, shell.ended_at = False, now
             if shell.running or now - shell.ended_at <= linger:
+                kind, label = (
+                    ("timer", clock(shell.wakes_at, now))
+                    if shell.wakes_at
+                    else ("shell", f"$ {shell.label}")
+                )
                 branches.append(
-                    Branch(
-                        "shell", task, f"$ {shell.label}", shell.running, shell.ended_at
-                    )
+                    Branch(kind, task, label, shell.running, shell.ended_at)
                 )
         return branches + self.scan_monitors(state, sockets, now, linger)
 

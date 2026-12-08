@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 
 import agents
@@ -537,10 +538,16 @@ class WorkflowTest(Fixture):
 
 
 class ShellTest(Fixture):
-    def background_shell(self, task, started, command=("sleep", "600")):
+    def background_shell(self, task, started, command=("pnpm", "test")):
         output = f"/tmp/claude-1000/-repo/S1/tasks/{task}.output"
         self.process("60", "bash", ["61"], started=started, output=output)
-        self.process("61", command[0], [], started=started, command=list(command))
+        self.process(
+            "61",
+            os.path.basename(command[0]),
+            [],
+            started=started,
+            command=list(command),
+        )
         with open(f"{self.proc}/50/task/50/children", "w") as handle:
             handle.write("60 ")
 
@@ -548,7 +555,7 @@ class ShellTest(Fixture):
         self,
     ):
         self.background_shell(
-            "b1", started=NOW - 5, command=("/nix/store/x-coreutils/bin/sleep", "600")
+            "b1", started=NOW - 5, command=("/nix/store/x-pnpm/bin/pnpm", "test")
         )
         self.lines(
             f"{self.directory}.jsonl",
@@ -557,7 +564,7 @@ class ShellTest(Fixture):
         )
         [branch] = self.scan()
         self.assertEqual(
-            (branch.kind, branch.label, branch.running), ("shell", "$ sleep 600", True)
+            (branch.kind, branch.label, branch.running), ("shell", "$ pnpm test", True)
         )
         self.gone("60")
         [branch] = self.scan(now=NOW + 2)
@@ -569,15 +576,15 @@ class ShellTest(Fixture):
         output = "/tmp/claude-1000/-repo/S1/tasks/b3.output"
         self.process(
             "62",
-            "sleep",
+            "node",
             [],
             started=BUSY_SINCE - 100,
-            command=["sleep", "90"],
+            command=["node", "server.js"],
             output=output,
         )
         with open(f"{self.proc}/50/task/50/children", "w") as handle:
             handle.write("62 ")
-        self.assertEqual([b.label for b in self.scan()], ["$ sleep 90"])
+        self.assertEqual([b.label for b in self.scan()], ["$ node server.js"])
 
     def test_a_command_run_in_a_sandbox_is_called_by_the_command_inside_it(self):
         # Plannotator, as Claude Code starts it: a shell, bwrap's sandbox, then Plannotator itself.
@@ -621,7 +628,71 @@ class ShellTest(Fixture):
         self,
     ):
         self.background_shell("b2", started=BUSY_SINCE - 100)
-        self.assertEqual([b.label for b in self.scan()], ["$ sleep 600"])
+        self.assertEqual([b.label for b in self.scan()], ["$ pnpm test"])
+
+
+class TimerTest(Fixture):
+    """NOW is 1970-01-01 00:51:40 UTC, a Thursday."""
+
+    def setUp(self):
+        super().setUp()
+        self.zone = os.environ.get("TZ")
+        os.environ["TZ"] = "UTC"
+        time.tzset()
+
+    def tearDown(self):
+        if self.zone is None:
+            del os.environ["TZ"]
+        else:
+            os.environ["TZ"] = self.zone
+        time.tzset()
+        super().tearDown()
+
+    background_shell = ShellTest.background_shell
+
+    def timer(self, *arguments):
+        self.background_shell(
+            "t1",
+            started=BUSY_SINCE - 100,
+            command=("/nix/store/x-coreutils/bin/sleep",) + arguments,
+        )
+        [branch] = self.scan()
+        return branch
+
+    def test_a_sleep_is_drawn_as_the_time_it_wakes_then_ticks_when_its_shell_exits(
+        self,
+    ):
+        branch = self.timer("600")
+        self.assertEqual(
+            (branch.kind, branch.label, branch.running), ("timer", "00:58", True)
+        )
+        self.gone("60")
+        [branch] = self.scan(now=NOW + 2)
+        self.assertEqual(
+            (branch.kind, branch.label, branch.running), ("timer", "00:58", False)
+        )
+
+    def test_its_arguments_add_up_with_their_units_as_gnu_sleep_reads_them(self):
+        # 2900 + 1 m + 1.5 h + 30 s = 8390, 02:19:50
+        self.assertEqual(self.timer("1m", "1.5h", "30s").label, "02:19")
+
+    def test_a_wake_on_another_day_names_the_day(self):
+        self.assertEqual(self.timer("1d").label, "Fri 00:48")
+
+    def test_a_sleep_that_never_ends_stays_a_shell(self):
+        self.assertEqual(self.timer("infinity").label, "$ sleep infinity")
+
+    def test_a_sleep_whose_arguments_cannot_be_read_stays_a_shell(self):
+        self.assertEqual(self.timer("--help").label, "$ sleep --help")
+
+    def test_a_shell_that_moves_on_from_its_sleep_shows_its_next_command(self):
+        self.timer("60")
+        self.gone("61")
+        self.process("61", "gh", [], started=NOW, command=["gh", "run", "view"])
+        with open(f"{self.proc}/60/task/60/children", "w") as handle:
+            handle.write("61 ")
+        [branch] = self.scan()
+        self.assertEqual((branch.kind, branch.label), ("shell", "$ gh run view"))
 
 
 def wrapped(command):
