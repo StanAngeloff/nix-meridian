@@ -15,7 +15,7 @@ if ! git_common_path=$(git -C "$pane_path" rev-parse --path-format=absolute --gi
 	tmux display-message "No issue board: $pane_path is not in a git repository"
 	exit 0
 fi
-board_script_path="$(dirname "$(dirname "$git_common_path")")/ccc/plugins/stans-additions/contrib/issues/issues.mjs"
+board_script_path="$(dirname "$(dirname "$git_common_path")")/ccc/plugins/stans-additions/packages/issue-store/issues.mjs"
 if [[ ! -f "$board_script_path" ]]; then
 	tmux display-message "No issue board: $board_script_path is missing"
 	exit 0
