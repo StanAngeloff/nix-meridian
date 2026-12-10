@@ -65,6 +65,9 @@ TASK_OUTPUT = re.compile(r"/tasks/(\w+)\.output$")
 MONITOR = "Monitor"  # the tool, as a transcript's tool_use names it
 CRON_CREATE, CRON_DELETE = "CronCreate", "CronDelete"
 CRON_FIRE = "scheduled_task_fire"  # a system entry's subtype
+MAX_SHIFT_SECONDS = (
+    30 * 60
+)  # the most Claude Code's scheduler moves a fire from its cron match
 # The lines of a session's transcript the scan reads: a background shell's ID, a Monitor or cron call,
 # a CronCreate's result (it names neither tool) and a cron job firing.
 TRANSCRIPT_MARKERS = (
@@ -452,6 +455,7 @@ class CronJob:
     )
     fires_at: float  # its next fire; 0 when it can't be worked out
     # How far the scheduler moves each fire from its cron match, the same every time for a job.
+    # The job is drawn at its match, the time it was asked for, while it actually fires this much off.
     shift: float = 0.0
     expires_at: float = 0.0  # a recurring job's last fire comes after this
     ended_at: float = 0.0  # 0 while it is scheduled
@@ -1028,9 +1032,11 @@ def read_cron(state: SessionState, line: str) -> None:
             str(result.get("humanSchedule") or expression),
             fires_at,
         )
+        match = cron.next_after(expression, made_at)
+        # A shift beyond the scheduler's own limit means the expression was read otherwise than Claude Code read it.
+        if match and abs(fires_at - match) <= MAX_SHIFT_SECONDS:
+            job.shift = fires_at - match
         if recurring:
-            match = cron.next_after(expression, made_at)
-            job.shift = fires_at - match if match else 0.0
             job.expires_at = made_at + lifetime if lifetime else 0.0
         state.crons[str(result.get("id"))] = job
 
@@ -1054,7 +1060,7 @@ def cron_branches(state: SessionState, now: float, linger: float) -> list[Branch
         if job.ended_at and now - job.ended_at > linger:
             del state.crons[job_id]
             continue
-        label = clock(job.fires_at, now) if job.fires_at else job.schedule
+        label = clock(job.fires_at - job.shift, now) if job.fires_at else job.schedule
         branches.append(
             Branch(
                 "recurring" if job.recurring else "timer",
@@ -1081,11 +1087,12 @@ def deep_sleep(
     running = [branch for branch in branches if branch.running]
     if not running or any(branch.kind not in TIMERS for branch in running):
         return ""
-    wakes = sorted(branch.wakes_at for branch in running)
-    if not wakes[0] or wakes[0] - now <= DEEP_SLEEP_SECONDS:
+    running.sort(key=lambda branch: branch.wakes_at)
+    if not running[0].wakes_at or running[0].wakes_at - now <= DEEP_SLEEP_SECONDS:
         return ""
-    more = len(wakes) - 1
-    return f"{clock(wakes[0], now)} +{more}" if more else clock(wakes[0], now)
+    # The next timer as its own row shows it: a cron job at the time it was asked for.
+    more = len(running) - 1
+    return f"{running[0].label} +{more}" if more else running[0].label
 
 
 def moved(state: SessionState) -> bool:
