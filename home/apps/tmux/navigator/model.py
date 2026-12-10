@@ -65,11 +65,10 @@ SECTIONS_FORMAT = FIELD_SEPARATOR.join(
 @dataclass
 class Branch:
     """Work a Claude Code session runs beside its own turn, drawn under its pane: a sub-agent, a workflow, a shell
-    started in the background, or a monitor (agents.py)."""
+    started in the background, a monitor or a cron job (agents.py)."""
 
-    kind: (
-        str  # "agent", "workflow", "shell", "timer" (a shell that sleeps) or "monitor"
-    )
+    # "agent", "workflow", "shell", "monitor", "timer" (a sleeping shell or a one-shot cron job) or "recurring" (cron)
+    kind: str
     key: str  # the same thing from one look to the next: an agent ID, a workflow run, a shell's task, a monitor's process
     label: str
     running: bool
@@ -85,6 +84,7 @@ class Branch:
     )
     # Its agent's permission prompt waits on you; a workflow's, one of its agents' (agents.mark_blocked).
     blocked: bool = False
+    wakes_at: float = 0.0  # a timer's, when it goes off
 
 
 @dataclass
@@ -112,6 +112,9 @@ class Pane:
     inbox_icon: str = ""
     # The sub-agents whose permission prompts wait, by agent ID (@claude-blocked-agents, home/apps/tmux/claude-state.conf).
     blocked_agents: frozenset[str] = frozenset()
+    # While Claude Code here sleeps deeply until a timer (agents.deep_sleep): when it wakes, and how many more timers
+    # wait after that one, as "18:29 +3"; empty while it is awake.
+    asleep: str = ""
 
     @property
     def label(self) -> str:

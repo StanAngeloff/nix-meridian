@@ -258,6 +258,51 @@ class BranchTest(unittest.TestCase):
         canvas = self.frame([Branch("timer", "t1", "21:51", False, ended_at=1.0)])
         self.assertEqual(canvas.text(3).rstrip(), f"   ╵    └─ {draw.TICK} 21:51")
 
+    def test_a_recurring_cron_job_is_drawn_with_its_mark_in_its_labels_grey(self):
+        canvas = self.frame([Branch("recurring", "cron:j1", "12:43", True)])
+        self.assertEqual(canvas.text(3).rstrip(), f"   ╵    └─ {draw.RECURRING} 12:43")
+        dot, label = (canvas.cells[3][draw.CONTENT_X + x][1] for x in (6, 8))
+        self.assertEqual(dot, label)
+
+    def asleep(self, expanded=frozenset(), cols=36):
+        timers = [
+            Branch("timer", f"cron:{n}", at, True)
+            for n, at in enumerate(["18:29", "18:59", "19:29", "19:59"])
+        ]
+        pane = Pane("%2", "claude", "~", "✳ sc-74927/finish", "read", branches=timers)
+        pane.asleep = "18:29 +3"
+        sessions = [Session("default", [Window("@2", 8, "embeddings", [pane])])]
+        return render(sessions=sessions, cols=cols, expanded=expanded)
+
+    def test_a_deeply_sleeping_pane_shows_a_moon_and_its_next_wake_with_its_timers_folded(
+        self,
+    ):
+        canvas = self.asleep()
+        line = canvas.text(2).rstrip()
+        self.assertTrue(line.startswith(f"   ╵ └─ {draw.MOON} sc-74927/finish"), line)
+        self.assertTrue(line.endswith("18:29 +3"), line)
+        self.assertEqual(canvas.text(3).strip(), "")
+        moon, label, wake = (canvas.cells[2][x][1] for x in (8, 10, 34))
+        self.assertEqual(
+            (moon, label, wake), (draw.NIGHT, draw.DIMMER, draw.NIGHT_TEXT)
+        )
+
+    def test_space_lists_a_sleeping_panes_timers_instead_of_its_next_wake(self):
+        canvas = self.asleep(expanded=frozenset({"@2"}))
+        self.assertEqual(
+            canvas.text(2).rstrip(), f"   │ └─ {draw.MOON} sc-74927/finish"
+        )
+        self.assertEqual(canvas.text(3).rstrip(), f"   │    ├─ {draw.TIMER} 18:29")
+        self.assertEqual(canvas.text(6).rstrip(), f"   ╵    └─ {draw.TIMER} 19:59")
+
+    def test_a_narrow_column_keeps_the_label_and_drops_the_wake(self):
+        line = self.asleep(cols=24).text(2).rstrip()
+        self.assertNotIn("18:29", line)
+        self.assertIn("sc-74927", line)
+
+    def test_the_phone_hub_draws_a_plain_moon(self):
+        self.assertEqual(draw.PLAIN.moon, "\u263e")
+
     def test_a_branch_under_a_pane_with_panes_after_it_keeps_that_panes_line(self):
         agent = Branch("agent", "a1", "research", True)
         first = Pane("%1", "claude", "~", "✳ Do it", "working", branches=[agent])

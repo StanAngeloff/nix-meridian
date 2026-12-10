@@ -2,10 +2,11 @@ import json
 import os
 import tempfile
 import time
+from datetime import datetime, timezone
 import unittest
 
 import agents
-from model import Pane, Session, Window
+from model import Branch, Pane, Session, Window
 
 TICKS = os.sysconf("SC_CLK_TCK")
 BOOT = 1000  # btime in the fake /proc/stat
@@ -111,13 +112,13 @@ class Fixture(unittest.TestCase):
         self.write(path + ".meta.json", json.dumps(meta), at=at)
         self.lines(path + ".jsonl", entries, at=at)
 
-    def scan(self, now=NOW, linger=LINGER, blocked_agents=frozenset()):
-        pane = Pane("%1", "claude", "~", "✳ task", "working", pid="40")
-        pane.blocked_agents = blocked_agents
+    def scan(self, now=NOW, linger=LINGER, blocked_agents=frozenset(), state="working"):
+        self.pane = Pane("%1", "claude", "~", "✳ task", state, pid="40")
+        self.pane.blocked_agents = blocked_agents
         self.scanner.attach(
-            [Session("default", [Window("@1", 1, "w", [pane])])], now, linger
+            [Session("default", [Window("@1", 1, "w", [self.pane])])], now, linger
         )
-        return pane.branches
+        return self.pane.branches
 
 
 class SessionTest(Fixture):
@@ -814,16 +815,68 @@ class RobustnessTest(Fixture):
         self.assertEqual([b.label for b in self.scan()], ["work"])
 
 
+class DeepSleepTest(unittest.TestCase):
+    """In UTC, NOW is 00:51:40; 00:58:20 is 400 seconds later."""
+
+    def setUp(self):
+        self.zone = os.environ.get("TZ")
+        os.environ["TZ"] = "UTC"
+        time.tzset()
+
+    def tearDown(self):
+        if self.zone is None:
+            del os.environ["TZ"]
+        else:
+            os.environ["TZ"] = self.zone
+        time.tzset()
+
+    def sleep(self, *branches, state="read", idle_for=600):
+        return agents.deep_sleep(state, list(branches), NOW - idle_for, NOW)
+
+    def timer(self, wakes_in, kind="timer", running=True):
+        return Branch(kind, f"t{wakes_in}", "", running, wakes_at=NOW + wakes_in)
+
+    def test_idle_read_and_only_timers_far_enough_away_sleeps_until_the_next(self):
+        self.assertEqual(self.sleep(self.timer(400)), "00:58")
+        self.assertEqual(
+            self.sleep(self.timer(900), self.timer(400, "recurring"), self.timer(3000)),
+            "00:58 +2",
+        )
+
+    def test_a_timer_that_ended_does_not_count(self):
+        self.assertEqual(
+            self.sleep(self.timer(400), self.timer(900, running=False)), "00:58"
+        )
+
+    def test_it_stays_awake_otherwise(self):
+        self.assertEqual(self.sleep(), "")  # no timer
+        self.assertEqual(self.sleep(self.timer(400), state="unread"), "")
+        self.assertEqual(self.sleep(self.timer(400), state="blocked"), "")
+        self.assertEqual(self.sleep(self.timer(400), idle_for=200), "")
+        self.assertEqual(self.sleep(self.timer(400), idle_for=NOW), "")  # not idle
+        self.assertEqual(self.sleep(self.timer(200), self.timer(900)), "")  # wakes soon
+        self.assertEqual(
+            self.sleep(self.timer(400), Branch("agent", "a1", "x", True)), ""
+        )
+        self.assertEqual(
+            self.sleep(self.timer(400), Branch("monitor", "70", "x", True)), ""
+        )
+        self.assertEqual(
+            self.sleep(self.timer(400), Branch("shell", "b1", "$ make", True)), ""
+        )
+        self.assertEqual(
+            self.sleep(Branch("recurring", "r", "Every hour", True)), ""
+        )  # next fire unknown
+
+
 class AppendedTest(unittest.TestCase):
-    def test_only_whole_new_lines_are_returned_and_the_first_look_starts_near_the_end(
-        self,
-    ):
+    def test_the_first_look_reads_the_whole_file_then_only_whole_new_lines(self):
         with tempfile.TemporaryDirectory() as directory:
             path = f"{directory}/log"
             with open(path, "w") as handle:
                 handle.write("old line one\nold line two\n")
-            reader = agents.Appended(path, first_bytes=14)
-            self.assertEqual(reader.lines(), ["old line two"])
+            reader = agents.Appended(path)
+            self.assertEqual(reader.lines(), ["old line one", "old line two"])
             with open(path, "a") as handle:
                 handle.write("new\nhal")
             self.assertEqual(reader.lines(), ["new"])
@@ -831,6 +884,215 @@ class AppendedTest(unittest.TestCase):
                 handle.write("f\n")
             self.assertEqual(reader.lines(), ["half"])
             self.assertEqual(reader.lines(), [])
+
+    def test_with_markers_only_the_lines_holding_one_are_kept_across_chunks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = f"{directory}/log"
+            filler = "x" * 1000 + "\n"
+            with open(path, "w") as handle:
+                handle.write(
+                    "first keep\n" + filler * 3000 + "a long keep line\n" + filler
+                )
+            reader = agents.Appended(path, (b"keep",))
+            self.assertEqual(reader.lines(), ["first keep", "a long keep line"])
+
+
+class HoldsTest(unittest.TestCase):
+    def test_a_needle_split_between_two_chunks_is_found(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = f"{directory}/log"
+            with open(path, "wb") as handle:
+                handle.write(b"x" * (agents.CHUNK_BYTES - 3) + b'"toolu_1"' + b"y" * 10)
+            self.assertTrue(agents.holds(path, b'"toolu_1"'))
+            self.assertFalse(agents.holds(path, b'"toolu_2"'))
+
+
+def stamp(at):
+    return datetime.fromtimestamp(at, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def cron_call(call_id, expression, at, recurring=False):
+    return {
+        "type": "assistant",
+        "timestamp": stamp(at),
+        "message": {
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": call_id,
+                    "name": "CronCreate",
+                    "input": {
+                        "cron": expression,
+                        "prompt": "check",
+                        "recurring": recurring,
+                    },
+                }
+            ]
+        },
+    }
+
+
+def cron_result(call_id, job_id, fires_at, at, recurring=False, schedule=""):
+    result = {
+        "id": job_id,
+        "humanSchedule": schedule,
+        "recurring": recurring,
+        "durable": False,
+        "nextFireAt": fires_at * 1000,
+    }
+    if recurring:
+        result["maxAgeMs"] = 30 * 24 * 60 * 60 * 1000
+    return {
+        "type": "user",
+        "timestamp": stamp(at),
+        "message": {"content": [{"type": "tool_result", "tool_use_id": call_id}]},
+        "toolUseResult": result,
+    }
+
+
+def cron_fire(job_id, expression, at):
+    return {
+        "type": "system",
+        "subtype": "scheduled_task_fire",
+        "taskId": job_id,
+        "cron": expression,
+        "timestamp": stamp(at),
+    }
+
+
+def cron_delete(job_id, at):
+    return {
+        "type": "assistant",
+        "timestamp": stamp(at),
+        "message": {
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "toolu_d",
+                    "name": "CronDelete",
+                    "input": {"id": job_id},
+                }
+            ]
+        },
+    }
+
+
+class CronTest(Fixture):
+    """In UTC, NOW is 1970-01-01 00:51:40, a Thursday; the session started at 00:33:20."""
+
+    def setUp(self):
+        super().setUp()
+        self.zone = os.environ.get("TZ")
+        os.environ["TZ"] = "UTC"
+        time.tzset()
+        self.entries = []
+
+    def tearDown(self):
+        if self.zone is None:
+            del os.environ["TZ"]
+        else:
+            os.environ["TZ"] = self.zone
+        time.tzset()
+        super().tearDown()
+
+    def transcript(self, *entries, filler=0):
+        self.entries += [{"type": "progress", "data": "x" * 1000}] * filler + list(
+            entries
+        )
+        self.lines(f"{self.directory}.jsonl", self.entries, at=NOW)
+
+    def shown(self, now=NOW):
+        return [(b.kind, b.label, b.running, b.stopped) for b in self.scan(now=now)]
+
+    def test_a_one_shot_job_is_a_timer_until_it_fires_then_ticks_for_the_linger_time(
+        self,
+    ):
+        # Asked for 01:30, the scheduler fires it a minute early, as its result says.
+        self.transcript(
+            cron_call("toolu_1", "30 1 1 1 *", at=3000),
+            cron_result("toolu_1", "j1", 5340, at=3001),
+        )
+        self.assertEqual(self.shown(), [("timer", "01:29", True, False)])
+        self.transcript(cron_fire("j1", "30 1 1 1 *", at=5341))
+        self.assertEqual(self.shown(now=5350), [("timer", "01:29", False, False)])
+        self.assertEqual(self.shown(now=5341 + LINGER + 1), [])
+
+    def test_a_recurring_job_shows_its_next_fire_moved_as_its_first_was(self):
+        # Every 15 minutes from 00:50: the match is 01:00, the scheduler moved it to 01:02.
+        self.transcript(
+            cron_call("toolu_1", "*/15 * * * *", at=3000, recurring=True),
+            cron_result(
+                "toolu_1",
+                "j1",
+                3720,
+                at=3001,
+                recurring=True,
+                schedule="Every 15 minutes",
+            ),
+        )
+        self.assertEqual(self.shown(), [("recurring", "01:02", True, False)])
+        self.transcript(cron_fire("j1", "*/15 * * * *", at=3721))
+        self.assertEqual(self.shown(now=3730), [("recurring", "01:17", True, False)])
+
+    def test_a_recurring_job_whose_expression_cannot_be_read_shows_its_schedule_after_its_first_fire(
+        self,
+    ):
+        self.transcript(
+            cron_call("toolu_1", "@hourly", at=3000, recurring=True),
+            cron_result(
+                "toolu_1", "j1", 3600, at=3001, recurring=True, schedule="Every hour"
+            ),
+            cron_fire("j1", "@hourly", at=3601),
+        )
+        self.assertEqual(
+            self.shown(now=3610), [("recurring", "Every hour", True, False)]
+        )
+
+    def test_a_cancelled_job_is_crossed(self):
+        self.transcript(
+            cron_call("toolu_1", "30 1 1 1 *", at=3000),
+            cron_result("toolu_1", "j1", 5340, at=3001),
+            cron_delete("j1", at=3090),
+        )
+        self.assertEqual(self.shown(), [("timer", "01:29", False, True)])
+
+    def test_jobs_are_listed_soonest_first(self):
+        self.transcript(
+            cron_call("toolu_1", "0 2 1 1 *", at=3000),
+            cron_result("toolu_1", "late", 7200, at=3001),
+            cron_call("toolu_2", "0 1 1 1 *", at=3002),
+            cron_result("toolu_2", "early", 3600, at=3003),
+        )
+        self.assertEqual([label for _, label, _, _ in self.shown()], ["01:00", "02:00"])
+
+    def test_a_read_session_idle_for_long_with_only_a_distant_job_sleeps_deeply(self):
+        self.record("idle", since=NOW - 600)
+        self.transcript(
+            cron_call("toolu_1", "30 1 1 1 *", at=3000),
+            cron_result("toolu_1", "j1", 5340, at=3001),
+        )
+        self.scan(state="read")
+        self.assertEqual(self.pane.asleep, "01:29")
+        self.scan(state="unread")
+        self.assertEqual(self.pane.asleep, "")
+        self.record("busy", since=NOW - 10)
+        self.scan(state="read")
+        self.assertEqual(self.pane.asleep, "")
+
+    def test_jobs_from_an_earlier_claude_code_process_are_left_out(self):
+        self.transcript(
+            cron_call("toolu_1", "0 1 1 1 *", at=1900),
+            cron_result("toolu_1", "j1", 3600, at=1901),
+        )
+        self.assertEqual(self.shown(), [])
+
+    def test_a_job_made_long_before_the_navigator_first_looked_is_still_found(self):
+        self.transcript(
+            cron_call("toolu_1", "0 1 1 1 *", at=3000),
+            cron_result("toolu_1", "j1", 3600, at=3001),
+        )
+        self.transcript(filler=5000)  # 5 MB of other lines since
+        self.assertEqual(self.shown(), [("timer", "01:00", True, False)])
 
 
 if __name__ == "__main__":

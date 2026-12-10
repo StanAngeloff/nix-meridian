@@ -49,6 +49,10 @@ TICK = "✓"  # a branch that ended (agents.py), in the read shade, for the ling
 CROSS = "✗"  # one that was stopped instead, in the blocked shade, for the same time
 WATCHING = "◎"  # a monitor while it runs, in its label's grey: it waits for events rather than working
 TIMER = "\u25f7"  # ◷, a timer while it runs, in its label's grey: it waits for its time to come
+MOON = "\U000f0594"  # nf-md-weather_night, a pane that sleeps deeply (agents.deep_sleep), in NIGHT
+NIGHT = "#5f87af"  # colour67, a muted night blue
+NIGHT_TEXT = "#87a5c3"  # its hue, lighter: the time a deeply sleeping pane wakes
+RECURRING = "\u21bb"  # ↻, a recurring cron job while it is scheduled, in its label's grey, before its next fire
 # Most agent rows an expanded workflow shows (Space); a last row counts the rest.
 WORKFLOW_ROWS = 20
 ELLIPSIS = "…"
@@ -108,6 +112,7 @@ class Glyphs:
     other: str  # the icon of any other program
     roles: dict[str, str]  # a pane's icon by Pane.role, ahead of its program's
     repository: str  # before a window's repository
+    moon: str  # instead of the dot of a pane that sleeps deeply
 
 
 # Icons by program name from tmux-nerd-font-window-name, written beside the navigator by package.nix,
@@ -143,13 +148,14 @@ def nerd_font_glyphs(fallback_path: Path = FALLBACK_ICONS_PATH) -> Glyphs:
         OTHER_ICON,
         ROLE_ICONS,
         REPOSITORY_ICON,
+        MOON,
     )
 
 
 NERD_FONT = nerd_font_glyphs()
 # For the phone hub, as Termux has no Nerd Font: the session's patch ends square, every pane without Claude Code gets
 # a hollow dot (its command is named beside it), and @ comes before the repository, as in the names cc gives windows.
-PLAIN = Glyphs("", {}, "○", {}, "@")
+PLAIN = Glyphs("", {}, "○", {}, "@", "\u263e")  # ☾
 
 # Columns of a window's rows: the cursor's bar, the window number, the session's trunk, then the content.
 INDEX_X = 1
@@ -363,12 +369,30 @@ class RowPainter:
         fg = FOCUSED_TAB_HERE if here and self.on_cyan else self.secondary_fg
         self.c.put_fitted(x, y, text, width, fg, self.bg)
 
+    def asleep(self, x: int, y: int, pane: Pane, here: bool, wake: str) -> None:
+        """A pane that sleeps deeply: a moon instead of its dot, its label a shade dimmer,
+        and, when given and there is room, when it wakes against the right edge.
+        """
+        night = self.secondary_fg if self.on_cyan else NIGHT
+        self.c.put(x, y, self.glyphs.moon, night, self.bg)
+        x += 2
+        width = self.c.cols - x - 1
+        if wake and width - len(wake) - 1 >= TITLE_MIN_WIDTH:
+            width -= len(wake) + 1
+            wake_fg = self.secondary_fg if self.on_cyan else NIGHT_TEXT
+            self.c.put(self.c.cols - 1 - len(wake), y, wake, wake_fg, self.bg)
+        if self.on_cyan:
+            fg = FOCUSED_TAB_HERE if here else self.secondary_fg
+        else:
+            fg = DIMMER
+        self.c.put_fitted(x, y, pane.label, width, fg, self.bg)
+
     def icon(self, x: int, y: int, pane: Pane) -> None:
         glyph, fg = icon(pane, self.on_cyan, self.glyphs)
         self.c.put(x, y, glyph, fg, self.bg)
 
     def branch(self, x: int, y: int, branch: Branch) -> None:
-        """A branch's dot (in the blocked shade while its prompt waits, a running monitor's WATCHING, a timer's TIMER,
+        """A branch's dot (in the blocked shade while its prompt waits, a running monitor's WATCHING, a timer's TIMER, a recurring job's RECURRING,
         its tick once ended, its cross once stopped) at x,
         its label after it, and a workflow's progress against the right edge when there is room for both.
         """
@@ -378,6 +402,8 @@ class RowPainter:
                 glyph, fg = WATCHING, self.secondary_fg
             elif branch.running and branch.kind == "timer":
                 glyph, fg = TIMER, self.secondary_fg
+            elif branch.running and branch.kind == "recurring":
+                glyph, fg = RECURRING, self.secondary_fg
             elif branch.running:
                 glyph, fg = DOT, dots["blocked" if branch.blocked else "working"]
             elif branch.stopped:
@@ -455,6 +481,7 @@ def window_lines(c: Canvas, view: View, window: Window, last: bool) -> list[Line
         row.name(CONTENT_X, y, window.title, repository)
 
     drawers = [(name_line, "")]
+    expanded = window.id in view.expanded
     for p, pane in enumerate(panes):
         painter = marked if pane.id == view.cursor_pane else row
         grouped = pane.group != 0
@@ -487,6 +514,7 @@ def window_lines(c: Canvas, view: View, window: Window, last: bool) -> list[Line
             last_of_group=last_of_group,
             more=more,
             base=base,
+            expanded=expanded,
         ):
             painter.start(y, trunk)
             fg, bg = painter.trunk_fg, painter.bg
@@ -498,12 +526,17 @@ def window_lines(c: Canvas, view: View, window: Window, last: bool) -> list[Line
                 if more:
                     painter.c.put(CONTENT_X, y, "│", fg, bg)
                 painter.c.put(CONTENT_X + 2, y, "└" if last_of_group else "├", fg, bg)
+            if pane.asleep:
+                wake = "" if expanded else pane.asleep
+                painter.asleep(base, y, pane, pane is here, wake)
+                return
             painter.icon(base, y, pane)
             painter.secondary(base + 2, y, pane.label, pane is here)
 
         drawers.append((pane_line, pane.id))
-        expanded = window.id in view.expanded
-        for guides, last_branch, branch in branch_rows(pane.branches, expanded):
+        # A deeply sleeping pane's timers fold into its line, until Space expands the window.
+        branches = [] if pane.asleep and not expanded else pane.branches
+        for guides, last_branch, branch in branch_rows(branches, expanded):
 
             def branch_line(
                 y,
@@ -633,7 +666,7 @@ def draw_header(c: Canvas, y: int, session: Session, glyphs: Glyphs) -> None:
 HINTS = [
     [("j k", "move"), ("⏎", "open"), ("⇥", "pane"), ("?", "hide")],
     [("⇧↑ ⇧↓", "reorder"), ("1-9", "jump")],
-    [("space", "agents, colour"), ("g", "group")],
+    [("space", "expand, colour"), ("g", "group")],
 ]
 # While a window's panes are grouped (g), always: the keys differ, and they say which mode the navigator is in.
 GROUP_HINTS = [

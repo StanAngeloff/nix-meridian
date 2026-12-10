@@ -24,8 +24,13 @@ not from hooks, whose sub-agent events are lossy, nor from the screen:
   but it writes to a socket, as Claude Code's MCP servers do.
   Only the transcript tells it apart: the Monitor call that started it, with that command and a description.
 
+- A cron job lives in the Claude Code process alone (unless made durable), so only the transcript tells of it:
+  the CronCreate call with its expression, its result with the job's ID and when it first fires,
+  a scheduled_task_fire entry each time it fires (a one-shot job is then gone), and the CronDelete call that cancels it.
+
 Every look is bounded: a JSON file is parsed again only when its size or modification time changed,
-a transcript or a journal is read from where the last look ended (or near its end, the first time), and nothing is written.
+and a session's transcript or a journal is read from where the last look ended, so the whole of it only the first time;
+of the transcript, only the lines that may tell of a shell, a monitor or a cron job are kept. Nothing is written.
 """
 
 import json
@@ -34,19 +39,21 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 
+import cron
 import processes
 from model import Branch, Session
 
 # Claude Code's process as /proc names it: .claude-unwrapped, cut to 15 characters.
 CLAUDE_COMMAND = ".claude-unwrapp"
 MAX_DEPTH = 3  # sub-agents nested deeper are not drawn
-# Of an agent's transcript, read when it changes: where the end of its turn, or the call that spawned a child, is.
+# Of an agent's transcript, read when it changes: where the end of its turn is.
 TAIL_BYTES = 64 * 1024
-# Of a session's transcript, read the first time: recent enough for the shells it put in the background this turn.
-FIRST_LOOK_BYTES = 1024 * 1024
-# The most of what a growing file gained that one look reads; anything older is skipped.
-APPENDED_LIMIT = 4 * 1024 * 1024
+CHUNK_BYTES = 1024 * 1024  # how much of a file is read at a time
+# A session sleeps deeply once it has been idle this long, with its next timer at least this far away.
+DEEP_SLEEP_SECONDS = 5 * 60
+TIMERS = {"timer", "recurring"}  # the kinds of branch that wake a session at a set time
 FIND_AGAIN_SECONDS = (
     10.0  # how long before a session directory not found yet is looked for again
 )
@@ -56,6 +63,17 @@ INTERRUPTED = "[Request interrupted by user"  # "…]" or "… for tool use]"
 BACKGROUND_TASK = re.compile(r'"backgroundTaskId"\s*:\s*"(\w+)"')
 TASK_OUTPUT = re.compile(r"/tasks/(\w+)\.output$")
 MONITOR = "Monitor"  # the tool, as a transcript's tool_use names it
+CRON_CREATE, CRON_DELETE = "CronCreate", "CronDelete"
+CRON_FIRE = "scheduled_task_fire"  # a system entry's subtype
+# The lines of a session's transcript the scan reads: a background shell's ID, a Monitor or cron call,
+# a CronCreate's result (it names neither tool) and a cron job firing.
+TRANSCRIPT_MARKERS = (
+    b'"backgroundTaskId"',
+    f'"{MONITOR}"'.encode(),
+    b'"Cron',
+    b'"nextFireAt"',
+    CRON_FIRE.encode(),
+)
 LABEL_WIDTH = 60  # of a shell's command
 SHELLS = {"bash", "sh", "zsh", "dash"}
 # Programs that start the real command in a child of their own: bwrap's sandbox (Plannotator runs in one), a timeout,
@@ -119,39 +137,71 @@ def read_tail(path: str, limit: int = TAIL_BYTES) -> list[str]:
 
 
 class Appended:
-    """The whole lines a file that only grows has gained since the last look;
-    the first look starts first_bytes from its end."""
+    """The whole lines a file that only grows has gained since the last look, from its start the first time;
+    given markers, only the lines holding one of them, so a long file read whole costs little memory.
+    """
 
-    def __init__(self, path: str, first_bytes: int):
-        self.path, self.first_bytes = path, first_bytes
-        self.offset: int | None = None
+    def __init__(self, path: str, markers: tuple[bytes, ...] = ()):
+        self.path, self.markers = path, markers
+        self.offset = 0
         self.rest = b""  # the start of a line not finished yet
+
+    def kept(self, data: bytes) -> list[bytes]:
+        """The lines of data that hold a marker, in order; all of them without markers.
+        Markers are searched for in the whole of data, as most lines hold none."""
+        if not self.markers:
+            return [line for line in data.split(b"\n") if line]
+        starts: set[int] = set()
+        for marker in self.markers:
+            at = data.find(marker)
+            while at >= 0:
+                start = data.rfind(b"\n", 0, at) + 1
+                starts.add(start)
+                end = data.find(b"\n", at)
+                at = data.find(marker, end) if end >= 0 else -1
+        kept = []
+        for start in sorted(starts):
+            end = data.find(b"\n", start)
+            kept.append(data[start : end if end >= 0 else len(data)])
+        return kept
 
     def lines(self) -> list[str]:
         found = signature(self.path)
         if found is None:
             return []
         size = found[1]
-        skip_partial = False
-        if self.offset is None or size < self.offset:
-            self.offset, self.rest = max(0, size - self.first_bytes), b""
-            skip_partial = self.offset > 0
-        if size - self.offset > APPENDED_LIMIT:
-            self.offset, self.rest, skip_partial = size - APPENDED_LIMIT, b"", True
-        if size == self.offset:
-            return []
+        if size < self.offset:  # replaced by a shorter file: read it afresh
+            self.offset, self.rest = 0, b""
+        lines: list[str] = []
         try:
             with open(self.path, "rb") as handle:
                 handle.seek(self.offset)
-                data = handle.read(size - self.offset)
+                while self.offset < size:
+                    chunk = handle.read(min(CHUNK_BYTES, size - self.offset))
+                    if not chunk:
+                        break
+                    self.offset += len(chunk)
+                    complete, _, self.rest = (self.rest + chunk).rpartition(b"\n")
+                    lines += [
+                        line.decode(errors="replace") for line in self.kept(complete)
+                    ]
         except OSError:
-            return []
-        self.offset += len(data)
-        data = self.rest + data
-        if skip_partial:
-            data = data.partition(b"\n")[2]
-        complete, _, self.rest = data.rpartition(b"\n")
-        return complete.decode(errors="replace").splitlines()
+            pass
+        return lines
+
+
+def holds(path: str, needle: bytes) -> bool:
+    """Whether a file holds needle anywhere, read a chunk at a time."""
+    try:
+        with open(path, "rb") as handle:
+            tail = b""
+            while chunk := handle.read(CHUNK_BYTES):
+                if needle in tail + chunk:
+                    return True
+                tail = chunk[-len(needle) :]
+    except OSError:
+        pass
+    return False
 
 
 def parsed(lines: list[str]):
@@ -394,6 +444,21 @@ class Shell:
 
 
 @dataclass
+class CronJob:
+    recurring: bool
+    expression: str
+    schedule: (
+        str  # as Claude Code words it, shown when the next fire can't be worked out
+    )
+    fires_at: float  # its next fire; 0 when it can't be worked out
+    # How far the scheduler moves each fire from its cron match, the same every time for a job.
+    shift: float = 0.0
+    expires_at: float = 0.0  # a recurring job's last fire comes after this
+    ended_at: float = 0.0  # 0 while it is scheduled
+    stopped: bool = False  # cancelled rather than done
+
+
+@dataclass
 class SessionState:
     session_id: str
     started_at: (
@@ -419,6 +484,10 @@ class SessionState:
         default_factory=dict
     )  # of the children writing to a socket, by process
     monitors: dict[str, Shell] = field(default_factory=dict)  # by process
+    cron_calls: dict[str, tuple[str, float]] = field(
+        default_factory=dict
+    )  # a CronCreate call waiting for its result: its expression and when it was made, by the call's ID
+    crons: dict[str, "CronJob"] = field(default_factory=dict)  # by job ID
 
 
 class Scanner:
@@ -441,6 +510,8 @@ class Scanner:
         self.last: dict[str, list[Branch]] = (
             {}
         )  # by pane process, for a look that fails
+        # When the session became idle, by pane process; 0 while it is not.
+        self.idle_since: dict[str, float] = {}
 
     def attach(self, sessions: list[Session], now: float, linger: float) -> None:
         """Gives every Claude Code pane in sessions its branches; forgets the sessions no pane runs any more."""
@@ -457,6 +528,12 @@ class Scanner:
                     ):  # an unexpected file must never take the navigator down
                         pane.branches = self.last.get(pane.pid, [])
                     mark_blocked(pane.branches, pane.blocked_agents)
+                    pane.asleep = deep_sleep(
+                        pane.state,
+                        pane.branches,
+                        self.idle_since.get(pane.pid, 0.0),
+                        now,
+                    )
                     self.last[pane.pid] = pane.branches
         for key in list(self.sessions):
             if key not in live:
@@ -471,6 +548,7 @@ class Scanner:
             if pid not in panes:
                 del self.last[pid]
                 self.claude_pids.pop(pid, None)
+                self.idle_since.pop(pid, None)
 
     def branches(
         self, pane_pid: str, now: float, linger: float, live: set[str]
@@ -492,6 +570,10 @@ class Scanner:
         if not self.locate(state, now):
             return []
         busy = record.get("status") == "busy"
+        idle = record.get("status") == "idle"
+        self.idle_since[pane_pid] = (
+            float(record.get("statusUpdatedAt") or 0) / 1000 if idle else 0.0
+        )
         # When the current busy spell began; whatever the turn runs in the foreground started after it.
         busy_since = float(record.get("statusUpdatedAt") or 0) / 1000 if busy else now
         self.scan_agents(state, busy, busy_since)
@@ -532,7 +614,9 @@ class Scanner:
                 directory = f"{projects}/{slug}/{state.session_id}"
                 if os.path.isdir(directory) or os.path.exists(directory + ".jsonl"):
                     state.directory = directory
-                    state.transcript = Appended(directory + ".jsonl", FIRST_LOOK_BYTES)
+                    state.transcript = Appended(
+                        directory + ".jsonl", TRANSCRIPT_MARKERS
+                    )
                     return True
         return False
 
@@ -642,7 +726,7 @@ class Scanner:
     def find_parent(self, state: SessionState, agent: Agent) -> None:
         """The running agent one level up whose transcript holds the call that spawned agent;
         the session when none does after a few looks."""
-        needle = re.compile(rf'"id"\s*:\s*"{re.escape(agent.tool_use_id)}"')
+        needle = f'"{agent.tool_use_id}"'.encode()
         for candidate in state.agents.values():
             if candidate.depth != agent.depth - 1 or not agent.tool_use_id:
                 continue
@@ -651,7 +735,7 @@ class Scanner:
             ):
                 continue
             path = f"{state.directory}/subagents/agent-{candidate.id}.jsonl"
-            if any(needle.search(line) for line in read_tail(path)):
+            if holds(path, needle):
                 agent.parent = candidate.id
                 return
         agent.parent_looks += 1
@@ -708,7 +792,7 @@ class Scanner:
                 state.workflows[run] = WorkflowRun(
                     run,
                     self.workflow_name(state, run),
-                    Appended(journal, APPENDED_LIMIT),
+                    Appended(journal),
                 )
         branches = []
         for workflow in state.workflows.values():
@@ -769,6 +853,8 @@ class Scanner:
                 state.background_ids.update(BACKGROUND_TASK.findall(line))
                 if f'"{MONITOR}"' in line:
                     state.monitor_calls.update(monitor_calls(line))
+                if '"Cron' in line or '"nextFireAt"' in line or CRON_FIRE in line:
+                    read_cron(state, line)
         alive: dict[str, str] = {}
         sockets: list[str] = []
         for child in processes.children(claude_pid, self.proc_root):
@@ -821,9 +907,20 @@ class Scanner:
                     else ("shell", f"$ {shell.label}")
                 )
                 branches.append(
-                    Branch(kind, task, label, shell.running, shell.ended_at)
+                    Branch(
+                        kind,
+                        task,
+                        label,
+                        shell.running,
+                        shell.ended_at,
+                        wakes_at=shell.wakes_at,
+                    )
                 )
-        return branches + self.scan_monitors(state, sockets, now, linger)
+        return (
+            branches
+            + self.scan_monitors(state, sockets, now, linger)
+            + cron_branches(state, now, linger)
+        )
 
     def scan_monitors(
         self, state: SessionState, sockets: list[str], now: float, linger: float
@@ -867,6 +964,128 @@ class Scanner:
             else:
                 del state.monitors[pid]
         return branches
+
+
+def moment(entry: dict) -> float:
+    """When a transcript entry was written, in seconds since the epoch; 0 when it does not say."""
+    stamp = entry.get("timestamp")
+    try:
+        return (
+            datetime.fromisoformat(stamp).timestamp() if isinstance(stamp, str) else 0.0
+        )
+    except ValueError:
+        return 0.0
+
+
+def read_cron(state: SessionState, line: str) -> None:
+    """Follows the session's cron jobs through a transcript line.
+    Jobs from before the Claude Code process started died with an earlier one and are left out.
+    """
+    for entry in parsed([line]):
+        at = moment(entry)
+        if at < state.started_at:
+            continue
+        kind = entry.get("type")
+        if kind == "system" and entry.get("subtype") == CRON_FIRE:
+            fired(state.crons.get(str(entry.get("taskId"))), at)
+            continue
+        content = (entry.get("message") or {}).get("content")
+        parts = (
+            [part for part in content if isinstance(part, dict)]
+            if isinstance(content, list)
+            else []
+        )
+        if kind == "assistant":
+            for part in parts:
+                arguments = part.get("input")
+                if part.get("type") != "tool_use" or not isinstance(arguments, dict):
+                    continue
+                if part.get("name") == CRON_CREATE:
+                    state.cron_calls[str(part.get("id"))] = (
+                        str(arguments.get("cron") or ""),
+                        at,
+                    )
+                elif part.get("name") == CRON_DELETE:
+                    job = state.crons.get(str(arguments.get("id")))
+                    if job is not None and not job.ended_at:
+                        job.ended_at, job.stopped = at, True
+        result = entry.get("toolUseResult")
+        if kind != "user" or not isinstance(result, dict) or "nextFireAt" not in result:
+            continue
+        calls = [
+            state.cron_calls.pop(str(part.get("tool_use_id")), None) for part in parts
+        ]
+        expression, made_at = next((call for call in calls if call), ("", at))
+        try:
+            fires_at = float(result["nextFireAt"]) / 1000
+            lifetime = float(result.get("maxAgeMs") or 0) / 1000
+        except (TypeError, ValueError):
+            continue
+        recurring = bool(result.get("recurring"))
+        job = CronJob(
+            recurring,
+            expression,
+            str(result.get("humanSchedule") or expression),
+            fires_at,
+        )
+        if recurring:
+            match = cron.next_after(expression, made_at)
+            job.shift = fires_at - match if match else 0.0
+            job.expires_at = made_at + lifetime if lifetime else 0.0
+        state.crons[str(result.get("id"))] = job
+
+
+def fired(job: CronJob | None, at: float) -> None:
+    """A one-shot job is done once it fires, as is a recurring one past its lifetime; a recurring one fires next
+    at its expression's following match, moved as its first fire was."""
+    if job is None or job.ended_at:
+        return
+    if not job.recurring or job.expires_at and at >= job.expires_at:
+        job.ended_at = at
+        return
+    match = cron.next_after(job.expression, at - job.shift)
+    job.fires_at = match + job.shift if match else 0.0
+
+
+def cron_branches(state: SessionState, now: float, linger: float) -> list[Branch]:
+    """The session's cron jobs, soonest first: a one-shot one as the timer it is, a recurring one by its next fire."""
+    branches = []
+    for job_id, job in sorted(state.crons.items(), key=lambda item: item[1].fires_at):
+        if job.ended_at and now - job.ended_at > linger:
+            del state.crons[job_id]
+            continue
+        label = clock(job.fires_at, now) if job.fires_at else job.schedule
+        branches.append(
+            Branch(
+                "recurring" if job.recurring else "timer",
+                f"cron:{job_id}",
+                label,
+                not job.ended_at,
+                job.ended_at,
+                stopped=job.stopped,
+                wakes_at=job.fires_at,
+            )
+        )
+    return branches
+
+
+def deep_sleep(
+    state: str, branches: list[Branch], idle_since: float, now: float
+) -> str:
+    """When a session sleeps deeply, its next wake as a clock shows it, and how many more timers wait after it;
+    else nothing. It sleeps deeply when it has been idle for DEEP_SLEEP_SECONDS, nothing of it waits to be read,
+    all it runs beside its turn are timers, and the next of them is more than DEEP_SLEEP_SECONDS away.
+    """
+    if state != "read" or not idle_since or now - idle_since < DEEP_SLEEP_SECONDS:
+        return ""
+    running = [branch for branch in branches if branch.running]
+    if not running or any(branch.kind not in TIMERS for branch in running):
+        return ""
+    wakes = sorted(branch.wakes_at for branch in running)
+    if not wakes[0] or wakes[0] - now <= DEEP_SLEEP_SECONDS:
+        return ""
+    more = len(wakes) - 1
+    return f"{clock(wakes[0], now)} +{more}" if more else clock(wakes[0], now)
 
 
 def moved(state: SessionState) -> bool:
