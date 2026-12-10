@@ -53,7 +53,11 @@ TAIL_BYTES = 64 * 1024
 CHUNK_BYTES = 1024 * 1024  # how much of a file is read at a time
 # A session sleeps deeply once it has been idle this long, with its next timer at least this far away.
 DEEP_SLEEP_SECONDS = 5 * 60
-TIMERS = {"timer", "recurring"}  # the kinds of branch that wake a session at a set time
+# A session's status while its turn is over: "shell" is Claude Code's idle while a background shell still runs (2.1.334).
+IDLE_STATUSES = {"idle", "shell"}
+SHELL_KINDS = {"shell", "timer"}  # a background shell's branch: a timer while it sleeps
+# How soon after its shell a sleep starts to be the first thing the shell runs.
+OPENING_SECONDS = 5.0
 FIND_AGAIN_SECONDS = (
     10.0  # how long before a session directory not found yet is looked for again
 )
@@ -444,6 +448,9 @@ class Shell:
     running: bool = True
     ended_at: float = 0.0
     wakes_at: float = 0.0  # when the sleep it runs ends; 0 while it runs anything else
+    started_at: float = 0.0  # of the shell
+    # Its sleep is the first thing it runs, as Claude's "sleep 900; echo …" is, rather than a step of a longer script.
+    opens_with_sleep: bool = False
 
 
 @dataclass
@@ -574,7 +581,7 @@ class Scanner:
         if not self.locate(state, now):
             return []
         busy = record.get("status") == "busy"
-        idle = record.get("status") == "idle"
+        idle = record.get("status") in IDLE_STATUSES
         self.idle_since[pane_pid] = (
             float(record.get("statusUpdatedAt") or 0) / 1000 if idle else 0.0
         )
@@ -880,7 +887,9 @@ class Scanner:
                 )
                 if not background:
                     continue
-                shell = state.shells[task] = Shell("")
+                shell = state.shells[task] = Shell(
+                    "", started_at=process_start(pid, self.proc_root)
+                )
             # The command the shell runs, or the shell itself when it has replaced itself with its one command.
             program = next(
                 (
@@ -899,6 +908,10 @@ class Scanner:
             if command:
                 shell.label = command
                 shell.wakes_at = wakes_at(program, self.proc_root)
+                shell.opens_with_sleep = bool(shell.wakes_at) and (
+                    process_start(program, self.proc_root) - shell.started_at
+                    < OPENING_SECONDS
+                )
             shell.label = shell.label or "shell"
         branches = []
         for task, shell in state.shells.items():
@@ -917,7 +930,9 @@ class Scanner:
                         label,
                         shell.running,
                         shell.ended_at,
-                        wakes_at=shell.wakes_at,
+                        # A sleep within a longer script says nothing of when the script ends.
+                        wakes_at=shell.wakes_at if shell.opens_with_sleep else 0.0,
+                        started_at=shell.started_at,
                     )
                 )
         return (
@@ -1078,21 +1093,34 @@ def cron_branches(state: SessionState, now: float, linger: float) -> list[Branch
 def deep_sleep(
     state: str, branches: list[Branch], idle_since: float, now: float
 ) -> str:
-    """When a session sleeps deeply, its next wake as a clock shows it, and how many more timers wait after it;
+    """When a session sleeps deeply, its next wake as a clock shows it, and how many more of what it waits on follow;
     else nothing. It sleeps deeply when it has been idle for DEEP_SLEEP_SECONDS, nothing of it waits to be read,
-    all it runs beside its turn are timers, and the next of them is more than DEEP_SLEEP_SECONDS away.
+    all it runs beside its turn are timers and shells that have run for DEEP_SLEEP_SECONDS already,
+    and the next timer is more than DEEP_SLEEP_SECONDS away.
     """
     if state != "read" or not idle_since or now - idle_since < DEEP_SLEEP_SECONDS:
         return ""
     running = [branch for branch in branches if branch.running]
-    if not running or any(branch.kind not in TIMERS for branch in running):
+    timers = sorted(
+        (branch for branch in running if branch.wakes_at),
+        key=lambda branch: branch.wakes_at,
+    )
+    # A shell that has run this long waits on something rather than works, whatever it runs now.
+    long_running = [
+        branch
+        for branch in running
+        if not branch.wakes_at
+        and branch.kind in SHELL_KINDS
+        and branch.started_at
+        and now - branch.started_at >= DEEP_SLEEP_SECONDS
+    ]
+    if not timers or len(timers) + len(long_running) != len(running):
         return ""
-    running.sort(key=lambda branch: branch.wakes_at)
-    if not running[0].wakes_at or running[0].wakes_at - now <= DEEP_SLEEP_SECONDS:
+    if timers[0].wakes_at - now <= DEEP_SLEEP_SECONDS:
         return ""
     # The next timer as its own row shows it: a cron job at the time it was asked for.
     more = len(running) - 1
-    return f"{running[0].label} +{more}" if more else running[0].label
+    return f"{timers[0].label} +{more}" if more else timers[0].label
 
 
 def moved(state: SessionState) -> bool:

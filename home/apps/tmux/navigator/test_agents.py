@@ -673,6 +673,27 @@ class TimerTest(Fixture):
             (branch.kind, branch.label, branch.running), ("timer", "00:58", False)
         )
 
+    def test_a_sleep_its_shell_opens_with_says_when_it_wakes(self):
+        branch = self.timer("600")
+        self.assertEqual(
+            (branch.wakes_at, branch.started_at),
+            (BUSY_SINCE - 100 + 600, BUSY_SINCE - 100),
+        )
+
+    def test_a_sleep_a_script_reaches_later_shows_its_time_but_says_nothing_of_the_scripts_end(
+        self,
+    ):
+        self.background_shell("t1", started=BUSY_SINCE - 100, command=("make", "build"))
+        self.scan()
+        self.gone("61")
+        self.process("61", "sleep", [], started=BUSY_SINCE, command=["sleep", "60"])
+        with open(f"{self.proc}/60/task/60/children", "w") as handle:
+            handle.write("61 ")
+        [branch] = self.scan()
+        self.assertEqual(
+            (branch.kind, branch.label, branch.wakes_at), ("timer", "00:51", 0.0)
+        )
+
     def test_its_arguments_add_up_with_their_units_as_gnu_sleep_reads_them(self):
         # 2900 + 1 m + 1.5 h + 30 s = 8390, 02:19:50
         self.assertEqual(self.timer("1m", "1.5h", "30s").label, "02:19")
@@ -848,6 +869,24 @@ class DeepSleepTest(unittest.TestCase):
         self.assertEqual(
             self.sleep(self.timer(400), self.timer(900, running=False)), "00:58"
         )
+
+    def shell(self, running_for, kind="shell"):
+        return Branch(
+            kind, f"s{running_for}", "$ job", True, started_at=NOW - running_for
+        )
+
+    def test_a_shell_running_for_long_waits_and_counts_after_the_next_timer(self):
+        self.assertEqual(self.sleep(self.timer(400), self.shell(600)), "00:58 +1")
+
+    def test_a_sleep_within_a_longer_script_counts_as_its_shell_not_as_a_timer(self):
+        # A loop's "sleep 60" would wake the pane every minute; its shell's age decides instead.
+        self.assertEqual(
+            self.sleep(self.timer(400), self.shell(600, kind="timer")), "00:58 +1"
+        )
+
+    def test_a_young_shell_or_only_long_running_shells_stay_awake(self):
+        self.assertEqual(self.sleep(self.timer(400), self.shell(200)), "")
+        self.assertEqual(self.sleep(self.shell(600)), "")
 
     def test_it_stays_awake_otherwise(self):
         self.assertEqual(self.sleep(), "")  # no timer
@@ -1091,6 +1130,10 @@ class CronTest(Fixture):
         self.record("busy", since=NOW - 10)
         self.scan(state="read")
         self.assertEqual(self.pane.asleep, "")
+        # Idle while a background shell still runs, as Claude Code words it.
+        self.record("shell", since=NOW - 900)
+        self.scan(state="read")
+        self.assertEqual(self.pane.asleep, "01:30")
 
     def test_jobs_from_an_earlier_claude_code_process_are_left_out(self):
         self.transcript(

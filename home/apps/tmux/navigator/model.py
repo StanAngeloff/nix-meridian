@@ -84,7 +84,9 @@ class Branch:
     )
     # Its agent's permission prompt waits on you; a workflow's, one of its agents' (agents.mark_blocked).
     blocked: bool = False
-    wakes_at: float = 0.0  # a timer's, when it goes off
+    # A timer's, when it goes off; 0 for anything else, a sleep within a longer script and a cron job of unknown time.
+    wakes_at: float = 0.0
+    started_at: float = 0.0  # a background shell's, when it started
 
 
 @dataclass
