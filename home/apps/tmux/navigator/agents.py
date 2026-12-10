@@ -462,7 +462,6 @@ class CronJob:
     )
     fires_at: float  # its next fire; 0 when it can't be worked out
     # How far the scheduler moves each fire from its cron match, the same every time for a job.
-    # The job is drawn at its match, the time it was asked for, while it actually fires this much off.
     shift: float = 0.0
     expires_at: float = 0.0  # a recurring job's last fire comes after this
     ended_at: float = 0.0  # 0 while it is scheduled
@@ -1075,7 +1074,9 @@ def cron_branches(state: SessionState, now: float, linger: float) -> list[Branch
         if job.ended_at and now - job.ended_at > linger:
             del state.crons[job_id]
             continue
-        label = clock(job.fires_at - job.shift, now) if job.fires_at else job.schedule
+        # When it really fires, to the nearest minute, as Claude Code's own "next run" says.
+        fires_at = round(job.fires_at / 60) * 60
+        label = clock(fires_at, now) if job.fires_at else job.schedule
         branches.append(
             Branch(
                 "recurring" if job.recurring else "timer",
@@ -1118,7 +1119,7 @@ def deep_sleep(
         return ""
     if timers[0].wakes_at - now <= DEEP_SLEEP_SECONDS:
         return ""
-    # The next timer as its own row shows it: a cron job at the time it was asked for.
+    # The next timer as its own row shows it.
     more = len(running) - 1
     return f"{timers[0].label} +{more}" if more else timers[0].label
 

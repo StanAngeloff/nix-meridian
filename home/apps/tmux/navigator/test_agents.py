@@ -1047,14 +1047,14 @@ class CronTest(Fixture):
     def test_a_one_shot_job_is_a_timer_until_it_fires_then_ticks_for_the_linger_time(
         self,
     ):
-        # Asked for 01:30, the scheduler fires it a minute early, as its result says; it shows as asked.
+        # Asked for 01:30, the scheduler fires it a minute early, as its result says, and it shows so.
         self.transcript(
             cron_call("toolu_1", "30 1 1 1 *", at=3000),
             cron_result("toolu_1", "j1", 5340, at=3001),
         )
-        self.assertEqual(self.shown(), [("timer", "01:30", True, False)])
+        self.assertEqual(self.shown(), [("timer", "01:29", True, False)])
         self.transcript(cron_fire("j1", "30 1 1 1 *", at=5341))
-        self.assertEqual(self.shown(now=5350), [("timer", "01:30", False, False)])
+        self.assertEqual(self.shown(now=5350), [("timer", "01:29", False, False)])
         self.assertEqual(self.shown(now=5341 + LINGER + 1), [])
 
     def test_a_recurring_job_shows_its_next_fire_moved_as_its_first_was(self):
@@ -1070,21 +1070,24 @@ class CronTest(Fixture):
                 schedule="Every 15 minutes",
             ),
         )
-        self.assertEqual(self.shown(), [("recurring", "01:00", True, False)])
+        self.assertEqual(self.shown(), [("recurring", "01:02", True, False)])
         [job] = self.scan()
         self.assertEqual(job.wakes_at, 3720)
         self.transcript(cron_fire("j1", "*/15 * * * *", at=3721))
         [job] = self.scan(now=3730)
-        self.assertEqual((job.label, job.wakes_at), ("01:15", 4620))
+        self.assertEqual((job.label, job.wakes_at), ("01:17", 4620))
 
-    def test_a_fire_further_from_the_expression_than_the_scheduler_moves_one_shows_as_fired(
+    def test_a_first_fire_further_from_the_expression_than_the_scheduler_moves_one_is_not_taken_as_its_shift(
         self,
     ):
+        # Read otherwise than Claude Code read it, the expression alone sets the fires after the first.
         self.transcript(
-            cron_call("toolu_1", "0 1 1 1 *", at=3000),
-            cron_result("toolu_1", "j1", 3600 + 45 * 60, at=3001),
+            cron_call("toolu_1", "0 * * * *", at=3000, recurring=True),
+            cron_result("toolu_1", "j1", 3600 + 45 * 60, at=3001, recurring=True),
         )
-        self.assertEqual(self.shown(), [("timer", "01:45", True, False)])
+        self.assertEqual(self.shown(), [("recurring", "01:45", True, False)])
+        self.transcript(cron_fire("j1", "0 * * * *", at=3600 + 45 * 60))
+        self.assertEqual(self.shown(now=6400), [("recurring", "02:00", True, False)])
 
     def test_a_recurring_job_whose_expression_cannot_be_read_shows_its_schedule_after_its_first_fire(
         self,
@@ -1106,7 +1109,7 @@ class CronTest(Fixture):
             cron_result("toolu_1", "j1", 5340, at=3001),
             cron_delete("j1", at=3090),
         )
-        self.assertEqual(self.shown(), [("timer", "01:30", False, True)])
+        self.assertEqual(self.shown(), [("timer", "01:29", False, True)])
 
     def test_jobs_are_listed_soonest_first(self):
         self.transcript(
@@ -1124,7 +1127,7 @@ class CronTest(Fixture):
             cron_result("toolu_1", "j1", 5340, at=3001),
         )
         self.scan(state="read")
-        self.assertEqual(self.pane.asleep, "01:30")
+        self.assertEqual(self.pane.asleep, "01:29")
         self.scan(state="unread")
         self.assertEqual(self.pane.asleep, "")
         self.record("busy", since=NOW - 10)
@@ -1133,7 +1136,7 @@ class CronTest(Fixture):
         # Idle while a background shell still runs, as Claude Code words it.
         self.record("shell", since=NOW - 900)
         self.scan(state="read")
-        self.assertEqual(self.pane.asleep, "01:30")
+        self.assertEqual(self.pane.asleep, "01:29")
 
     def test_jobs_from_an_earlier_claude_code_process_are_left_out(self):
         self.transcript(
