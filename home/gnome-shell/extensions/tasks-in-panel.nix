@@ -16,7 +16,7 @@
     show-recent-apps-menu = false;
     show-show-desktop = false;
     show-user-id = false;
-    show-window-app = true;
+    show-window-app = false;
     show-workspaces-bar = false;
     yaru-panel = false;
   };
