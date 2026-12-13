@@ -48,6 +48,11 @@ in
               <family>Segoe UI Variable</family>
             </prefer>
           </alias>
+          <!-- fontconfig 2.18 (48-guessfamily.conf) tags "Segoe UI" requests as system-ui, and that tag outranks the alias above. -->
+          <match target="pattern">
+            <test name="family"><string>Segoe UI</string></test>
+            <edit name="genericfamily" mode="delete_all"/>
+          </match>
         </fontconfig>
       '';
     };
