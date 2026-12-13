@@ -32,6 +32,11 @@ let
         }
       );
     }
+    {
+      name = "Files";
+      binding = "<Super>e";
+      command = "${lib.getExe pkgs.nautilus} --new-window";
+    }
   ];
 in
 {
@@ -93,7 +98,7 @@ in
         idx: "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom${toString idx}/"
       ) (lib.lists.range 0 (lib.lists.length keybindings - 1));
       decrease-text-size = [ "<Super>KP_Subtract" ];
-      home = [ "<Super>e" ];
+      home = [ ];
       increase-text-size = [ "<Super>KP_Add" ];
       logout = [ ];
       magnifier = [ ];
