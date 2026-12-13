@@ -19,6 +19,7 @@ final: prev: {
   mcp-server-trello = final.callPackage ./mcp-server-trello/package.nix { };
   mcporter = final.callPackage ./mcporter/package.nix { };
   n8n-cli = final.callPackage ./n8n-cli/package.nix { };
+  penguin-mail = final.callPackage ./penguin-mail/package.nix { };
   slack-mcp-server = final.callPackage ./slack-mcp-server/package.nix { };
   stampit-local-services = final.callPackage ./stampit-local-services/package.nix { };
   tesseract5 = final.callPackage ./tesseract/overlay.nix { tesseract = prev.tesseract5; };

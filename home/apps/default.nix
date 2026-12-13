@@ -52,6 +52,7 @@ in
     ./eog
     ./firefox
     ./mpv
+    ./penguin-mail
     ./swappy
     ./thunderbird
     ./typora
