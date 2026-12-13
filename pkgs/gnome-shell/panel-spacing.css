@@ -1,0 +1,59 @@
+/*
+ * Unite 85's "reduce panel spacing" rules (hardpixel/unite-shell, styles/shell/spacing.css, GPL-3.0),
+ * which kept every top-bar button at the same tight padding until Unite was dropped for GNOME 51.
+ * Its window-controls rules are left out: Unite's window buttons were never used.
+ * overlay.nix appends this file to the theme's stylesheets, so these rules come last and win.
+ */
+
+#panelLeft,
+#panelCenter,
+#panelRight {
+  spacing: 0px;
+}
+
+#panel .panel-button {
+  -natural-hpadding: 6px;
+  -minimum-hpadding: 4px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+#panel .panel-button > .system-status-icon {
+  padding-left: 0px;
+  padding-right: 0px;
+}
+
+#panel .panel-button .panel-status-indicators-box {
+  spacing: 4px;
+}
+
+#panel .panel-button .panel-status-menu-box {
+  spacing: 8px;
+}
+
+#panel #panelActivities,
+#panel .system-tray-icons,
+#panel .desktop-name-label {
+  -natural-hpadding: 10px;
+  -minimum-hpadding: 8px;
+}
+
+#panel .system-tray-icons .panel-status-indicators-box {
+  spacing: 14px;
+}
+
+#panel .panel-button.clock-display {
+  -natural-hpadding: 0px;
+  -minimum-hpadding: 0px;
+  padding-left: 0px;
+  padding-right: 0px;
+}
+
+#panel .clock-display-box .clock {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+#panel .clock-display-box StIcon:last-child {
+  margin-right: 3px;
+}

@@ -10,4 +10,16 @@ gnome-shell.overrideAttrs (prev: {
     # The patch makes a call that arrives mid-run schedule one more run instead of being dropped.
     ./patches/rerun-update-state.patch
   ];
+
+  # The theme compiles a variant from SCSS only when its ready-made stylesheet is missing, and nixpkgs deletes the dark
+  # and light ones; the panel spacing rules go at the end of whichever file each variant is built from.
+  postPatch = ''
+    ${prev.postPatch or ""}
+
+    for variant in dark light high-contrast; do
+      stylesheet=data/theme/gnome-shell-$variant.css
+      [ -e "$stylesheet" ] || stylesheet=data/theme/gnome-shell-$variant.scss
+      cat ${./panel-spacing.css} >> "$stylesheet"
+    done
+  '';
 })
