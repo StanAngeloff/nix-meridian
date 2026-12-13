@@ -1,20 +1,16 @@
-{ pkgs-unstable, ... }:
 {
   programs.nixvim = {
-    plugins = with pkgs-unstable; {
+    plugins = {
       vim-dadbod = {
         enable = true;
-        package = vimPlugins.vim-dadbod;
       };
 
       vim-dadbod-ui = {
         enable = true;
-        package = vimPlugins.vim-dadbod-ui;
       };
 
       vim-dadbod-completion = {
         enable = true;
-        package = vimPlugins.vim-dadbod-completion;
       };
     };
 

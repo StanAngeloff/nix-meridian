@@ -4,7 +4,6 @@
   lib,
   osConfig,
   pkgs,
-  pkgs-unstable,
   ...
 }:
 let
@@ -16,7 +15,7 @@ let
   claude-code-statusline = pkgs.callPackage ./statusline/package.nix { };
   # Panel indicator for the subscription limits. Polls the usage endpoint itself; see package.nix.
   claude-usage-tray = pkgs.callPackage ./usage-tray/package.nix { };
-  integrations = import ../mcp.nix { inherit lib pkgs pkgs-unstable; };
+  integrations = import ../mcp.nix { inherit lib pkgs; };
   # `cc remote`: phone pairing over Tailscale; see remote/package.nix.
   cc-remote = pkgs.callPackage ./remote/package.nix {
     tailscale = osConfig.services.tailscale.package;

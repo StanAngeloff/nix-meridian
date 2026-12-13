@@ -1,9 +1,4 @@
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+{ config, ... }:
 let
   monospaceFontFamily = "${
     builtins.replaceStrings [ " " ] [ "" ] config.nix-meridian.fonts.monospace.name
@@ -85,6 +80,8 @@ in
       cursor-style-blink = true;
       mouse-scroll-multiplier = 0.5;
 
+      progress-style = false;
+
       keybind = [
         # General
         "ctrl+shift+,=reload_config"
@@ -120,10 +117,8 @@ in
 
   home.file.".config/ghostty/gtk.css".source = ./gtk.css;
 
-  dconf.settings = {
-    "org/gnome/desktop/default-applications/terminal" = with pkgs; {
-      exec = lib.getExe ghostty;
-      exec-arg = "-e";
-    };
+  xdg.terminal-exec = {
+    enable = true;
+    settings.default = [ "com.mitchellh.ghostty.desktop" ];
   };
 }

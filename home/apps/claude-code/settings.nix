@@ -6,12 +6,11 @@
   config,
   lib,
   pkgs,
-  pkgs-unstable,
   ...
 }:
 let
   inherit (import ./json-utils.nix { inherit lib pkgs; }) mergeIntoLiveFile;
-  integrations = import ../mcp.nix { inherit lib pkgs pkgs-unstable; };
+  integrations = import ../mcp.nix { inherit lib pkgs; };
   # Marketplaces plugins may come from, and which of their plugins load in every session; see ./marketplaces.nix.
   trustedMarketplaces = import ./marketplaces.nix;
   marketplaces = lib.mapAttrs (_: marketplace: {

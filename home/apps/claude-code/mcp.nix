@@ -2,7 +2,6 @@
   config,
   lib,
   pkgs,
-  pkgs-unstable,
   ...
 }:
 # Claude Code's user-scope MCP server list, projected from the integration registry (../mcp.nix — different file, same name).
@@ -10,7 +9,7 @@
 # its mutable state (session history, costs, feature caches), with mcpServers a declarative island in the middle of it.
 let
   inherit (import ./json-utils.nix { inherit lib pkgs; }) mergeIntoTargetFile;
-  integrations = import ../mcp.nix { inherit lib pkgs pkgs-unstable; };
+  integrations = import ../mcp.nix { inherit lib pkgs; };
   mcpServers = lib.mapAttrs (_: integration: integration.claude.mcp) (
     lib.filterAttrs (_: integration: integration ? claude.mcp) integrations
   );

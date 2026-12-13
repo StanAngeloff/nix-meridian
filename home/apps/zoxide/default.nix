@@ -1,10 +1,10 @@
-{ lib, pkgs-unstable, ... }:
+{ lib, pkgs, ... }:
 {
   programs.zoxide = {
     enable = true;
     enableZshIntegration = true;
 
-    package = pkgs-unstable.zoxide.override {
+    package = pkgs.zoxide.override {
       withFzf = true;
     };
   };

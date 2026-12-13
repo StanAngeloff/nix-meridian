@@ -1,8 +1,6 @@
-{ pkgs-unstable, ... }:
 {
   programs.nixvim.plugins.lualine = {
     enable = true;
-    package = pkgs-unstable.vimPlugins.lualine-nvim;
 
     luaConfig.pre = # lua
       ''

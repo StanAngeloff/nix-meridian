@@ -63,7 +63,7 @@ let
   '';
 
   # The floating pane scripts behind prefix C-g, G and C-n, sharing floats/popup-box.sh.
-  # Floating panes move and resize from tmux 3.8 on, which is why tmux comes from nixpkgs-unstable (pkgs/overlays.nix).
+  # Floating panes move and resize from tmux 3.8 on.
   floatScript =
     name: file: runtimeInputs:
     pkgs.writeShellApplication {

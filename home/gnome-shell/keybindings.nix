@@ -56,7 +56,6 @@ in
       move-to-workspace-left = [ "<Shift><Control><Super>Left" ];
       move-to-workspace-right = [ "<Shift><Control><Super>Right" ];
       move-to-workspace-up = [ "<Shift><Super>Up" ];
-      panel-main-menu = [ "<Super>w" ];
       panel-run-dialog = [ "<Super>r" ];
       show-desktop = [ "<Super>d" ];
       switch-applications = [ ];
@@ -80,7 +79,6 @@ in
       switch-windows-backward = [ "<Shift><Alt>Tab" ];
       toggle-fullscreen = [ "<Super>f" ];
       toggle-maximized = [ "<Super>Up" ];
-      toggle-shaded = [ ];
       unmaximize = [ ];
     };
     "org/gnome/mutter" = {
@@ -90,8 +88,6 @@ in
       restore-shortcuts = [ ];
     };
     "org/gnome/settings-daemon/plugins/media-keys" = {
-      area-screenshot = [ "<Primary>Print" ];
-      area-screenshot-clip = [ "<Primary><Shift>Print" ];
       calculator = [ "<Super>a" ];
       custom-keybindings = builtins.map (
         idx: "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom${toString idx}/"
@@ -106,13 +102,8 @@ in
       next = [ "AudioNext" ];
       play = [ "AudioPlay" ];
       previous = [ "AudioPrev" ];
-      screencast = [ ];
       screenreader = [ "<Super>q" ];
       screensaver = [ ];
-      screenshot = [ ];
-      screenshot-clip = [ "Print" ];
-      terminal = [ "<Super>t" ];
-      window-screenshot-clip = [ "<Shift><Alt>Print" ];
       www = [ ];
     };
     "org/gnome/shell/keybindings" = {

@@ -1,8 +1,7 @@
-{ config, pkgs-unstable, ... }:
+{ config, ... }:
 {
   programs.nh = {
     enable = true;
-    package = pkgs-unstable.nh;
 
     flake = "${config.home.homeDirectory}/nix-meridian/flake.nix";
 

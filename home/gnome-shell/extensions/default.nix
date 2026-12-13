@@ -9,7 +9,7 @@
     ./hide-universal-access.nix
     ./notification-timeout.nix
     ./soft-brightness-plus.nix
-    ./unite.nix
+    ./tasks-in-panel.nix
     ./tiling-assistant.nix
     ./window-calls.nix
   ];

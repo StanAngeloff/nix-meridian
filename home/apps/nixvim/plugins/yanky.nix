@@ -1,9 +1,7 @@
-{ pkgs-unstable, ... }:
 {
   programs.nixvim = {
     plugins.yanky = {
       enable = true;
-      package = pkgs-unstable.vimPlugins.yanky-nvim;
 
       settings = {
         highlight = {

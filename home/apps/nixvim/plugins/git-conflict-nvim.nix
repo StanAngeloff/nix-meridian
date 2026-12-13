@@ -1,7 +1,7 @@
-{ pkgs-unstable, ... }:
+{ pkgs, ... }:
 {
   programs.nixvim.plugins.git-conflict = {
     enable = true;
-    package = pkgs-unstable.vimPlugins.git-conflict-nvim;
+    package = pkgs.vimPlugins.git-conflict-nvim;
   };
 }

@@ -1,7 +1,7 @@
-{ pkgs-unstable, ... }:
+{ pkgs, ... }:
 {
   programs.nixvim = {
-    extraPlugins = with pkgs-unstable.vimPlugins; [
+    extraPlugins = with pkgs.vimPlugins; [
       copilot-lualine
     ];
   };

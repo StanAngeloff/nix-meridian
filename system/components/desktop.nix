@@ -7,11 +7,6 @@
   services.displayManager.gdm.enable = true;
   services.desktopManager.gnome = {
     enable = true;
-    extraGSettingsOverridePackages = [ pkgs.mutter ];
-    extraGSettingsOverrides = ''
-      [org.gnome.mutter]
-      experimental-features=['scale-monitor-framebuffer']
-    '';
   };
 
   # Enable automatic login for the user.

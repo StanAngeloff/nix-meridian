@@ -1,6 +1,6 @@
-{ lib, pkgs-unstable, ... }:
+{ lib, pkgs, ... }:
 let
-  ov = pkgs-unstable.ov;
+  ov = pkgs.ov;
 in
 {
   home.packages = [

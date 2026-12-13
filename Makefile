@@ -10,4 +10,4 @@ switch:
 	claude-bubble profiles publish .
 
 format:
-	nix shell 'nixpkgs#treefmt' 'nixpkgs#nixfmt-rfc-style' 'nixpkgs#gawk' 'nixpkgs#uv' 'nixpkgs#shfmt' 'nixpkgs#stylua' --command treefmt .
+	nix shell 'nixpkgs#treefmt' 'nixpkgs#nixfmt' 'nixpkgs#gawk' 'nixpkgs#uv' 'nixpkgs#shfmt' 'nixpkgs#stylua' --command treefmt .

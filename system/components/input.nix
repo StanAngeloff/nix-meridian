@@ -17,5 +17,8 @@
   services.libinput.enable = true;
 
   # Logitech Unifying Receiver support.
-  services.solaar.enable = true;
+  programs.solaar = {
+    enable = true;
+    userService.enable = true;
+  };
 }

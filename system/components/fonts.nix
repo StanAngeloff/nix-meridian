@@ -2,19 +2,10 @@
   config,
   lib,
   pkgs,
-  pkgs-unstable,
   ...
 }:
 let
   segoe-ui-variable = pkgs.callPackage ./fonts/segoe-ui-variable/package.nix { };
-
-  # The system fonts' cache in the format nixpkgs-unstable's fontconfig reads, beside the one NixOS builds with the system's.
-  # Programs from nixpkgs-unstable (its Electron: Plannotator's review window, Proton Pass) link a fontconfig whose cache format
-  # is newer, so NixOS's cache is invisible to them and they rescan every font directory.
-  unstableFontsCache = pkgs.makeFontsCache {
-    inherit (pkgs-unstable) fontconfig;
-    fontDirectories = config.fonts.packages;
-  };
 in
 {
   fonts = {
@@ -57,7 +48,6 @@ in
               <family>Segoe UI Variable</family>
             </prefer>
           </alias>
-          <cachedir>${unstableFontsCache}</cachedir>
         </fontconfig>
       '';
     };

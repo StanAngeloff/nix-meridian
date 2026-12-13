@@ -1,9 +1,7 @@
-{ pkgs-unstable, ... }:
 {
   programs.nixvim = {
     plugins.blink-cmp = {
       enable = true;
-      package = pkgs-unstable.vimPlugins.blink-cmp;
 
       # See https://github.com/Saghen/blink.cmp/blob/v0.5.1/lua/blink/cmp/config.lua
       settings = {

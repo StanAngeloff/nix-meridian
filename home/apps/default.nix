@@ -1,7 +1,6 @@
 {
   lib,
   pkgs,
-  pkgs-unstable,
   ...
 }:
 let
@@ -107,7 +106,6 @@ in
     n8n-cli
 
     # GUI
-    bottles
     bruno
     gnome-firmware
     gnome-tweaks
@@ -117,7 +115,7 @@ in
     keepassxc
     onlyoffice-desktopeditors
     papers
-    pkgs-unstable.proton-pass
+    proton-pass
     proton-vpn
     remmina
     slack

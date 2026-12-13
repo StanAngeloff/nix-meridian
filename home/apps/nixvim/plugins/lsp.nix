@@ -1,4 +1,4 @@
-{ pkgs, pkgs-unstable, ... }:
+{ pkgs, ... }:
 {
   programs.nixvim = {
     plugins = {
@@ -53,11 +53,10 @@
           };
           jsonls = {
             enable = true;
-            package = pkgs-unstable.vscode-json-languageserver;
+            package = pkgs.vscode-json-languageserver;
           };
           jsonnet_ls = {
             enable = true;
-            package = pkgs-unstable.jsonnet-language-server;
           };
           lua_ls = {
             enable = true;
@@ -81,7 +80,7 @@
             enable = true;
             package = null;
           };
-          tsgo = {
+          tsc = {
             enable = true;
           };
           typos_lsp = {
@@ -100,14 +99,14 @@
       };
     };
 
-    # NOTE: Neovim doesn't offer file watching to language servers on Linux, and tsgo then turns its own watching off,
+    # NOTE: Neovim doesn't offer file watching to language servers on Linux, and tsc then turns its own watching off,
     #       so it misses files changed on disk (a git checkout, generated code) until it restarts.
     #       This is a separate vim.lsp.config call because Neovim deep-merges it into the server's config,
     #       whereas capabilities set through plugins.lsp would replace the shared ones, blink-cmp's included.
     #       See https://github.com/nix-community/nixvim/blob/4836e77b1798cd42e2de28593bec4c1788da08f5/modules/lsp/servers/default.nix#L185
     extraConfigLua = # lua
       ''
-        vim.lsp.config('tsgo', {
+        vim.lsp.config('tsc', {
           capabilities = { workspace = { didChangeWatchedFiles = { dynamicRegistration = true } } },
         })
 

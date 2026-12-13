@@ -1,7 +1,4 @@
 { inputs, system }:
-let
-  nixpkgs-unstable = inputs.nixpkgs-unstable.legacyPackages.${system};
-in
 final: prev: {
   # nixfmt: off
   curlconverter = final.callPackage ./curlconverter/package.nix { };
@@ -9,12 +6,12 @@ final: prev: {
   infonotary-idprime = final.callPackage ./infonotary-idprime/package.nix { };
   infonotary-client-software = final.callPackage ./infonotary-client-software/package.nix { };
   heidisql = final.qt6Packages.callPackage ./heidisql/package.nix { };
-  ghostty = final.callPackage ./ghostty/overlay.nix { ghostty = nixpkgs-unstable.ghostty; };
+  ghostty = final.callPackage ./ghostty/overlay.nix { ghostty = prev.ghostty; };
   git-lines = final.callPackage ./git-lines/package.nix { };
   gnome-shell = final.callPackage ./gnome-shell/overlay.nix { gnome-shell = prev.gnome-shell; };
   slopsift = final.callPackage ./slopsift/package.nix { };
   cc-safety-net = final.callPackage ./cc-safety-net/package.nix { };
-  plannotator = final.callPackage ./plannotator/package.nix { inherit (nixpkgs-unstable) electron hunspellDictsChromium; };
+  plannotator = final.callPackage ./plannotator/package.nix { };
   academic-forge = final.callPackage ./academic-forge/package.nix { };
   bootvine = final.callPackage ./bootvine/package.nix { };
   ponytail = final.callPackage ./ponytail/package.nix { };
@@ -27,9 +24,9 @@ final: prev: {
   tesseract5 = final.callPackage ./tesseract/overlay.nix { tesseract = prev.tesseract5; };
   tesseract = final.tesseract5;
   tig = final.callPackage ./tig/overlay.nix { tig = prev.tig; };
-  tmux = nixpkgs-unstable.tmux;
   tmux-nerd-font-window-name = final.callPackage ./tmux-nerd-font-window-name/package.nix { };
   voxize = final.callPackage ./voxize/package.nix { };
   xsel = final.callPackage ./xsel/overlay.nix { xsel = prev.xsel; };
+  yt-dlp = prev.yt-dlp.override { jsRuntime = final.bun; };
   # nixfmt: on, as: statements
 }

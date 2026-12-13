@@ -8,7 +8,7 @@
   versionCheckHook,
 }:
 # Live tree of systemd jobs on the boot console; system/components/bootvine.nix runs it.
-# Copied from nixpkgs-unstable's pkgs/by-name/bo/bootvine, which nixos-26.05 lacks; delete this once the release ships it.
+# Copied from nixpkgs' pkgs/by-name/bo/bootvine at 0.1.3; nixos-26.11 ships 0.1.5, which replaces this once its diff is read.
 # It runs as root from the initrd on and receives the LUKS passphrase, so the version and hashes are a security pin:
 # bump them only after reading the upstream diff. That is also why this copy drops nix-update-script.
 rustPlatform.buildRustPackage (finalAttrs: {

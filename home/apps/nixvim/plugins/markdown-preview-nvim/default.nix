@@ -2,11 +2,10 @@
   config,
   lib,
   pkgs,
-  pkgs-unstable,
   ...
 }:
 let
-  upstream = pkgs-unstable.vimPlugins.markdown-preview-nvim;
+  upstream = pkgs.vimPlugins.markdown-preview-nvim;
 
   # Each name maps to ./markdown-it/<name>.js (required; the function inside
   # must be named after the file) and an optional ./markdown-it/<name>.css

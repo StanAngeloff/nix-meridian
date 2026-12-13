@@ -5,13 +5,13 @@
   nodejs_24,
   fetchPnpmDeps,
   pnpmConfigHook,
-  pnpm_10_latest,
+  pnpm_10,
   npmHooks,
   makeWrapper,
   envchain,
 }:
 let
-  pnpm = pnpm_10_latest;
+  pnpm = pnpm_10;
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "mcporter";

@@ -11,11 +11,10 @@
   bubblewrap,
   bun,
   coreutils,
-  # The overlay passes nixpkgs-unstable's Electron, the one the profile already carries for Proton Pass,
-  # so the review window adds no second copy.
+  # The Electron Proton Pass wraps too, so the review window adds no second copy to the profile.
   electron,
   util-linux,
-  # Also from nixpkgs-unstable (the overlay), built from the same Chromium as that Electron:
+  # Built from the same Chromium as that Electron:
   # Chromium accepts a dictionary only under its versioned file name (en-GB-10-2.bdic since Chromium 156).
   hunspellDictsChromium,
   # Also install the three Claude Code launcher skills and name them in passthru.claudeCodeSkills,

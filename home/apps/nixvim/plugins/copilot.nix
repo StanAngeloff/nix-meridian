@@ -1,9 +1,9 @@
-{ pkgs, pkgs-unstable, ... }:
+{ pkgs, ... }:
 {
   programs.nixvim = {
     plugins.copilot-lua = {
       enable = true;
-      package = pkgs-unstable.vimPlugins.copilot-lua;
+      package = pkgs.vimPlugins.copilot-lua;
 
       settings = {
         copilot_node_command = "${pkgs.nodejs_24}/bin/node";

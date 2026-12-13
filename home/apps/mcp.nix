@@ -1,7 +1,6 @@
 {
   lib,
   pkgs,
-  pkgs-unstable,
 }:
 # Single registry of external service integrations, viewed per consuming tool. Each consumer imports this file and projects its own facet, so adding an integration is one entry here:
 #   .mcporter        — connection config for the MCPorter aggregator (home/apps/mcporter)
@@ -12,7 +11,7 @@
 let
   # One stdio server, two consumers. Claude Code and MCPorter share the schema, so the definition is written once.
   perplexity-server = {
-    command = lib.getExe pkgs-unstable.perplexity-mcp;
+    command = lib.getExe pkgs.perplexity-mcp;
     env = {
       PERPLEXITY_API_KEY = "\${PERPLEXITY_API_KEY}";
     };
@@ -228,7 +227,7 @@ in
     };
   };
 
-  # Perplexity's official MCP server (@perplexity-ai/mcp-server), pinned via unstable for determinism. Every tool call hits the paid API, so only the cheap perplexity_search runs unprompted; ask/reason/research are gated.
+  # Perplexity's official MCP server (@perplexity-ai/mcp-server), packaged in nixpkgs for determinism. Every tool call hits the paid API, so only the cheap perplexity_search runs unprompted; ask/reason/research are gated.
   perplexity = {
     mcporter = perplexity-server;
     claude = {

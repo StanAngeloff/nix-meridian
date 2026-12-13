@@ -1,12 +1,10 @@
-{ pkgs-unstable, ... }:
+{ pkgs, ... }:
 let
-  gh = pkgs-unstable.gh;
-  gh-stack = pkgs-unstable.gh-stack;
+  gh-stack = pkgs.gh-stack;
 in
 {
   programs.gh = {
     enable = true;
-    package = gh;
 
     extensions = [
       gh-stack
