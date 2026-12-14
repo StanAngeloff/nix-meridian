@@ -2,6 +2,7 @@
   lib,
   stdenvNoCC,
   fetchzip,
+  python3,
 }:
 # See https://github.com/ewancg/shit/blob/main@%7B2025-02-10%7D/nix/misc/segoe-ui-variable/default.nix
 stdenvNoCC.mkDerivation (final: {
@@ -15,6 +16,8 @@ stdenvNoCC.mkDerivation (final: {
     hash = "sha256-s82pbi3DQzcV9uP1bySzp9yKyPGkmJ9/m1Q6FRFfGxg=";
   };
 
+  nativeBuildInputs = [ (python3.withPackages (packages: [ packages.fonttools ])) ];
+
   dontConfigure = true;
   dontBuild = true;
 
@@ -23,8 +26,9 @@ stdenvNoCC.mkDerivation (final: {
 
     mkdir -p $out/share/{fonts/truetype,licenses/segoe-ui-variable}
     ln -s ${final.src}/EULA.txt $out/share/licenses/segoe-ui-variable/LICENSE
+    # Backticks and other spacing accents otherwise attach to the previous letter; see spacing-accents.py.
     for font in *.ttf; do
-      ln -s ${final.src}/"$font" $out/share/fonts/truetype/"$font"
+      python3 -I ${./spacing-accents.py} "$font" $out/share/fonts/truetype/"$font"
     done
 
     runHook postInstall

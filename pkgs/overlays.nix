@@ -6,6 +6,7 @@ final: prev: {
   infonotary-idprime = final.callPackage ./infonotary-idprime/package.nix { };
   infonotary-client-software = final.callPackage ./infonotary-client-software/package.nix { };
   heidisql = final.qt6Packages.callPackage ./heidisql/package.nix { };
+  ibm-plex = final.callPackage ./ibm-plex/overlay.nix { ibm-plex = prev.ibm-plex; };
   ghostty = final.callPackage ./ghostty/overlay.nix { ghostty = prev.ghostty; };
   git-lines = final.callPackage ./git-lines/package.nix { };
   gnome-shell = final.callPackage ./gnome-shell/overlay.nix { gnome-shell = prev.gnome-shell; };
