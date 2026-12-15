@@ -1,7 +1,8 @@
 """The github-reviews routine: pull requests waiting on Stan's review, as inbox items (items.py), from one GitHub search.
 
-The search is GitHub's own `review-requested:@me`:
-open pull requests in the watched repositories with a review requested from him or from a team he is in, drafts left out.
+The search is GitHub's own `user-review-requested:@me`:
+open pull requests in the watched repositories with a review requested from him by name, drafts left out.
+A request to a team he is in is no request to him: in the watched repositories he reviews when named.
 Each becomes an item keyed owner/name#number.
 Its revision is the latest of those requests, so one asked for again is offered again, as a round of its own:
 the entry's session name ends in a +, so each round starts a new session, x-review-pr-123, then #2 (claude-sessions),
@@ -57,7 +58,7 @@ query($search: String!) {
 
 def search_terms(repositories: list[str]) -> str:
     return " ".join(
-        ["is:pr", "is:open", "review-requested:@me", "-is:draft"]
+        ["is:pr", "is:open", "user-review-requested:@me", "-is:draft"]
         + [f"repo:{repository}" for repository in repositories]
     )
 
@@ -70,16 +71,14 @@ def fill(template: str, repository: str, number: int) -> str:
 
 
 def to_items(response: dict, repositories: dict, screen: list[str]) -> list[dict]:
-    """The search's pull requests as items. A request counts when it named Stan or a team:
-    the search already found a request pending for him, and which teams he is in is not worth a query.
+    """The search's pull requests as items. A request counts when it named Stan.
     With no such event, as for reviewers a pull request was opened with, the request is as old as the pull request.
     """
     data = response["data"]
     login = data["viewer"]["login"]
 
     def for_stan(event: dict) -> bool:
-        reviewer = event.get("requestedReviewer") or {}
-        return reviewer.get("__typename") == "Team" or reviewer.get("login") == login
+        return (event.get("requestedReviewer") or {}).get("login") == login
 
     found = []
     for node in data["search"]["nodes"]:

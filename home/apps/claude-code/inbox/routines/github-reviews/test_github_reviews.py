@@ -64,11 +64,12 @@ def one(*nodes: dict) -> items.Item:
 
 
 class ItemsTest(unittest.TestCase):
-    def test_the_latest_request_for_stan_or_a_team_is_the_revision(self):
+    def test_the_latest_request_naming_stan_is_the_revision(self):
         events = [
             event("2026-12-01T09:00:00Z", {"__typename": "User", "login": "stan"}),
-            event("2026-12-01T10:00:00Z", {"__typename": "Team"}),
-            event("2026-12-01T11:00:00Z", {"__typename": "User", "login": "someone"}),
+            event("2026-12-01T10:00:00Z", {"__typename": "User", "login": "stan"}),
+            event("2026-12-01T11:00:00Z", {"__typename": "Team"}),
+            event("2026-12-01T12:00:00Z", {"__typename": "User", "login": "someone"}),
         ]
         item = one(node(events=events))
         self.assertEqual(item.revision, items.timestamp("2026-12-01T10:00:00Z"))
@@ -134,7 +135,7 @@ class ItemsTest(unittest.TestCase):
     def test_search_terms(self):
         self.assertEqual(
             github_reviews.search_terms(["acme/webapp", "acme/tools"]),
-            "is:pr is:open review-requested:@me -is:draft repo:acme/webapp repo:acme/tools",
+            "is:pr is:open user-review-requested:@me -is:draft repo:acme/webapp repo:acme/tools",
         )
 
 
