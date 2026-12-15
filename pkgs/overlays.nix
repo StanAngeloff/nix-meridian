@@ -10,6 +10,7 @@ final: prev: {
   ghostty = final.callPackage ./ghostty/overlay.nix { ghostty = prev.ghostty; };
   git-lines = final.callPackage ./git-lines/package.nix { };
   gnome-shell = final.callPackage ./gnome-shell/overlay.nix { gnome-shell = prev.gnome-shell; };
+  harper = final.callPackage ./harper/overlay.nix { harper = prev.harper; };
   slopsift = final.callPackage ./slopsift/package.nix { };
   cc-safety-net = final.callPackage ./cc-safety-net/package.nix { };
   plannotator = final.callPackage ./plannotator/package.nix { };

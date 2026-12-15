@@ -33,6 +33,7 @@ in
     ./nixvim
     ./nodejs
     ./ov
+    ./proofread
     ./python
     ./ripgrep
     ./tig

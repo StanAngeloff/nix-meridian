@@ -3,18 +3,10 @@
   stdenv,
   buildNpmPackage,
   fetchzip,
-  fetchurl,
   nodejs_24,
   autoPatchelfHook,
   util-linux,
 }:
-let
-  # Claude Code ingests this skill as a prompt, verbatim, so it is pinned by content rather than by trust.
-  # It has a pin of its own so that a routine bump for a bug fix cannot carry rewritten instructions along with it, silently.
-  # A changed file fails the fetch instead, so changing what Claude is told stays a deliberate act.
-  # Update it only after reading the upstream diff, which update.sh shows before it asks.
-  skillSha256 = "9877757bb95743b19894b750ac20d314ee0343a531b522f180216c8bd62ee8f0";
-in
 buildNpmPackage (finalAttrs: {
   pname = "slopsift";
   version = "0.12.0";
@@ -72,17 +64,9 @@ buildNpmPackage (finalAttrs: {
     exec ${util-linux}/bin/unshare --user --net -- $out/bin/.slopsift-unwrapped "\$@"
     EOF
     chmod +x $out/bin/slopsift
-
-    install -Dm444 ${finalAttrs.passthru.skill} $out/share/claude-code/skills/slopsift/SKILL.md
   '';
 
-  passthru = {
-    skill = fetchurl {
-      url = "https://raw.githubusercontent.com/NikhilVerma/writinglint/slopsift@${finalAttrs.version}/skills/slopsift/SKILL.md";
-      sha256 = skillSha256;
-    };
-    updateScript = ./update.sh;
-  };
+  passthru.updateScript = ./update.sh;
 
   meta = {
     description = "AI writing-tell linter — network-sandboxed, local ONNX inference";
