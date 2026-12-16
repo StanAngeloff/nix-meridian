@@ -128,6 +128,9 @@ let
   # Cleans what the copy bindings in tmux.conf copy in a Claude Code pane.
   claudeCopy = pkgs.callPackage ./claude-copy/package.nix { };
 
+  # Prefix C-f: tig status in a split beside the pane, on the last `tig -C <path> status` written in it.
+  tigReview = pkgs.callPackage ./tig-review/package.nix { };
+
   # Right-click and Alt+right-click on a pane: tmux's own pane menu, pasted into pane-menu/stock.conf,
   # with Open and Copy Path entries first for the file or directory named under the pointer (pane-menu/file_under_pointer.py).
   fileUnderPointer = pkgs.callPackage ./pane-menu/package.nix { inherit claudeCopy; };
@@ -231,8 +234,8 @@ in
         )
       }
       ${builtins.replaceStrings
-        [ "@tigFloat@" "@tigPath@" ]
-        [ (pkgs.lib.getExe tigFloat) (pkgs.lib.getExe tigPath) ]
+        [ "@tigFloat@" "@tigPath@" "@tigReview@" ]
+        [ (pkgs.lib.getExe tigFloat) (pkgs.lib.getExe tigPath) (pkgs.lib.getExe tigReview) ]
         (builtins.readFile ./abilities/tmux.tig.conf)
       }
       ${builtins.readFile ./abilities/tmux.nix-diff.conf}
