@@ -45,8 +45,9 @@ fi
 pane_id=$(tmux display-message -p -t "$pressed_pane_id" '#{?@tig,#{@caller-pane-id},#{pane_id}}')
 pane_path=$(tmux display-message -p -t "$pane_id" '#{pane_current_path}')
 read -r width height x y < <(popup_box "$client_name" 60 60)
+# -A opens it over a zoomed pane and leaves the window zoomed.
 picker_pane_id=$(
-	tmux new-pane -t "$pressed_pane_id" -x "$width" -y "$height" -X "$x" -Y "$y" -c "$pane_path" -T "tig path" \
+	tmux new-pane -A -t "$pressed_pane_id" -x "$width" -y "$height" -X "$x" -Y "$y" -c "$pane_path" -T "tig path" \
 		-s 'bg=#100610' -S 'bg=#100610,fg=#8f6f8f' -R 'bg=#100610,fg=#8f6f8f' -P -F '#{pane_id}' \
 		"$(realpath "$0")" --pick "$window_id" "$pane_id"
 )

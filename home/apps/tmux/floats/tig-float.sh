@@ -19,9 +19,10 @@ if [[ -z "$tig_pane_id" ]]; then
 	# The home directory as ~, so the title still fits the shaded strip.
 	tig_title_path="${tig_path/#"$HOME"/\~}"
 	# Open on the first unstaged file, below the staged ones; the pane's shell expands the command.
+	# -A opens it over a zoomed pane and leaves the window zoomed.
 	# shellcheck disable=SC2016
 	tig_pane_id=$(
-		tmux new-pane -t "$pressed_pane_id" -x "$width" -y "$height" -X "$x" -Y "$y" -c "$tig_path" -T "tig $tig_title_path" \
+		tmux new-pane -A -t "$pressed_pane_id" -x "$width" -y "$height" -X "$x" -Y "$y" -c "$tig_path" -T "tig $tig_title_path" \
 			-s "bg=$tig_background" -S "$tig_border" -R "$tig_border" -P -F '#{pane_id}' \
 			'tig status +$(expr 4 + $(git diff --staged --name-only | wc -l))'
 	)

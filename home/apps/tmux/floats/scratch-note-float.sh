@@ -19,8 +19,9 @@ if [[ -n "$open_note_float_id" ]]; then
 fi
 
 read -r width height x y < <(popup_box "$client_name" 70 60)
+# -A opens it over a zoomed pane and leaves the window zoomed.
 note_float_id=$(
-	tmux new-pane -t "$pressed_pane_id" -x "$width" -y "$height" -X "$x" -Y "$y" -B heavy -T 'scratch note' \
+	tmux new-pane -A -t "$pressed_pane_id" -x "$width" -y "$height" -X "$x" -Y "$y" -B heavy -T 'scratch note' \
 		-s 'bg=#081018' -S 'bg=#081018,fg=#6f9f9f' -R 'bg=#081018,fg=#6f9f9f' -P -F '#{pane_id}' \
 		@scratchNote@ "$note_file"
 )
