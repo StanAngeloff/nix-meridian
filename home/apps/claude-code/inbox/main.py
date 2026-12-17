@@ -63,27 +63,34 @@ def resume(config, routine: str, key: str | None) -> None:
     offer = max(found, key=lambda each: each.offered_at)
     item = items.from_record(offer.record)
     spec = core.kind(item)
-    session_id = offer.session_id
-    name = offer.session_name or item.session.name
-    if not session_id:
-        prefix = sessions.project_prefix(item.session.checkout)
-        if spec:
-            latest = names.to_resume(
-                spec,
-                names.find(sessions.claude_path(), spec, prefix),
-            )
+    prefix = sessions.project_prefix(item.session.checkout)
+    session_id, name = offer.session_id, item.session.name
+    if spec:
+        # cc numbers a round as it starts it, so only the round's own session knows its name, sc-4242/finish#3:
+        # the one the window started, by its ID, never another round of the kind; with none recorded, the latest.
+        rounds = names.find(sessions.claude_path(), spec, prefix)
+        if session_id:
+            latest = next((each for each in rounds if each.id == session_id), None)
         else:
-            latest = sessions.latest(
-                core.current_sessions(config, offer, item)
-                + sessions.find(
-                    sessions.claude_path(), item.session.name, prefix=prefix
-                )
-            )
+            latest = names.to_resume(spec, rounds)
         if latest is None:
             sys.exit(
-                f"claude-inbox: no session named {core.session_name(item)} to resume"
+                f"claude-inbox: no session of {core.session_name(item)} to resume"
+                + (
+                    f": none has the ID {session_id} its window started"
+                    if session_id
+                    else ""
+                )
             )
-        session_id, name = latest.id, (latest.name if spec else name)
+        session_id, name = latest.id, latest.name
+    elif not session_id:
+        latest = sessions.latest(
+            core.current_sessions(config, offer, item)
+            + sessions.find(sessions.claude_path(), item.session.name, prefix=prefix)
+        )
+        if latest is None:
+            sys.exit(f"claude-inbox: no session named {name} to resume")
+        session_id = latest.id
     # Never a second Claude Code on a session that is running, wherever it runs.
     # Of a kind's rounds, only this one: sc-4242/finish#2 running leaves sc-4242/finish free to resume.
     running = sessions.live_sessions(sessions.claude_path(), name)

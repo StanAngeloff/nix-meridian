@@ -1,7 +1,7 @@
 """What the inbox has offered: one file per item, in a folder per routine, ~/.local/state/claude-cc/inbox/<routine>/.
 
 The file holds the item as its routine printed it, when it was offered, the sessions by its name the poll found then,
-and the session started for it with its name and profile, if one was,
+and the session started for it, by its ID, with the profile it was started with, if one was,
 so its window, the session's resume and the next poll all read the same record.
 An item with a problem gets a notification instead of a window, and its file records the problem as offered.
 Each file is named for its item's key, as cc keeps a keyword file per session name:
@@ -31,9 +31,6 @@ class Offer:
     sessions: list = field(
         default_factory=list
     )  # past sessions by its name the poll found: id, name, active_at
-    session_name: str = (
-        ""  # the name the session started under, which a name with a + leaves to the start
-    )
     problem: str = ""  # the problem a notification gave instead of a window
 
 
@@ -54,7 +51,6 @@ def load(offer_path: Path) -> Offer | None:
             str(raw.get("session_id") or ""),
             str(raw.get("profile") or ""),
             [dict(found) for found in raw.get("sessions") or []],
-            str(raw.get("session_name") or ""),
             str(raw.get("problem") or ""),
         )
     except (OSError, ValueError, KeyError, TypeError):
@@ -72,7 +68,6 @@ def write(
     session_id: str = "",
     profile: str = "",
     sessions: list | None = None,
-    session_name: str = "",
     problem: str = "",
 ) -> None:
     """Written to a file beside it, then moved over it, so a poll stopped halfway never leaves half a file."""
@@ -80,7 +75,6 @@ def write(
         "item": record,
         "offered_at": offered_at.isoformat(),
         "session_id": session_id,
-        "session_name": session_name,
         "profile": profile,
         "sessions": sessions or [],
         "problem": problem,

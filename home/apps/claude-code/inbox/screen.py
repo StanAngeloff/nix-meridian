@@ -4,7 +4,7 @@ A screen runs as the core asks (core.py):
 it reads its request on standard input (the item, what the core knows of the session, the profiles),
 draws and reads keys on the terminal, and prints its decision on standard output as one JSON line.
 Enter decides to start, with the profile chosen; q dismisses; Escape does nothing.
-A session that starts anew each time, its name with a +, shows the name it takes and warns of any of its kind still open.
+A session that starts anew each time, its name with a +, shows that name, which cc numbers as it starts, and warns of any of its kind still open.
 
 The frame draws as the phone hub's new-session screen does, with the navigator's painter (home/apps/tmux/navigator/draw.py):
 a header, the item as a row with its trunk, then the profiles and the session's name as its branches,

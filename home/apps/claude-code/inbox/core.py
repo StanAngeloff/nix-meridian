@@ -6,7 +6,8 @@ no earlier offer (offers.py), nothing the routine saw (answered_at), no activity
 Nothing is offered while that session runs, or while a window for it is open.
 An item whose session name has a + starts a new session each time (names.py), so a session of its kind still open
 holds it back no longer, nor does any session's activity answer it: its confirmation screen warns of an open one instead.
-Only its own window, still showing its confirmation screen, holds it back, so a burst of news opens one window.
+Only its own confirmation screen, still showing, holds it back, so a burst of news about the item opens one window,
+while another item whose sessions go by the same name, a second pull request of one story, gets a window of its own.
 An item with a problem has no session to offer: a notification says what stopped it, once for each revision and problem,
 and once the problem has gone the item is offered as any other.
 An offer opens a window under the tmux inbox's header (tmux-inbox), named as cc names a session's window,
@@ -18,7 +19,8 @@ and reads the decision it prints on standard output:
 {"decision": "start", "profile": "<profile>"} or {"decision": "dismiss"}.
 The screen draws and reads keys on the terminal itself; the core alone starts sessions.
 Starting looks for a session by the item's name again: none starts one with the prompt, a past one is resumed,
-and a running one leaves nothing to start; a name with a + always starts the next session of its kind.
+and a running one leaves nothing to start. A name with a + always starts a new session, and goes to cc as it is:
+cc's launcher numbers it as it starts (claude-sessions), so two rounds started side by side never take the same number.
 """
 
 import json
@@ -133,10 +135,10 @@ def should_offer(
     return item.revision is not None and item.revision > answered
 
 
-def open_windows(tmux: str) -> list[tuple[str, bool]]:
-    """Each pane's window name, and whether the pane shows a confirmation screen, which marks it (mark_pane)."""
+def open_windows(tmux: str) -> list[tuple[str, str]]:
+    """Each pane's window name, and the offer whose confirmation screen the pane shows, which marks it (mark_pane)."""
     result = subprocess.run(
-        [tmux, "list-panes", "-a", "-F", "#{window_name}\t#{@inbox-item}"],
+        [tmux, "list-panes", "-a", "-F", "#{window_name}\t#{@inbox-offer}"],
         capture_output=True,
         text=True,
     )
@@ -144,23 +146,23 @@ def open_windows(tmux: str) -> list[tuple[str, bool]]:
         return []
     windows = []
     for line in result.stdout.splitlines():
-        name, _, label = line.partition("\t")
-        windows.append((name, bool(label)))
+        name, _, offer_path = line.partition("\t")
+        windows.append((name, offer_path))
     return windows
 
 
-def window_open(
-    windows: list[tuple[str, bool]], session: str, screen: bool = False
-) -> bool:
-    """A window named for the session, as window_name or cc name it: <repository>@<session>, a keyword after or not;
-    with screen, only one that shows a confirmation screen."""
-    for name, showing in windows:
-        if screen and not showing:
-            continue
+def window_open(windows: list[tuple[str, str]], session: str) -> bool:
+    """A window named for the session, as window_name or cc name it: <repository>@<session>, a keyword after or not."""
+    for name, _ in windows:
         _, at, rest = name.partition("@")
         if at and sessions.same_name(rest.split("[", 1)[0], session):
             return True
     return False
+
+
+def screen_showing(windows: list[tuple[str, str]], offer_path: Path) -> bool:
+    """Whether a pane still shows the confirmation screen of this offer, so of this one item."""
+    return any(shown == str(offer_path) for _, shown in windows)
 
 
 def run_routine(command: list[str]) -> list[tuple[dict, items.Item]]:
@@ -322,13 +324,12 @@ def poll(config: Config, routine: str, command: list[str]) -> None:
                 recorded = found = sessions.find(
                     claude_path, item.session.name, prefix=prefix
                 )
-            name = session_name(item)
             if not should_offer(
                 item,
                 offered_at,
                 found,
-                window_open(windows, name),
-                window_open(windows, name, screen=True),
+                window_open(windows, session_name(item)),
+                screen_showing(windows, offers.path(folder, item.key)),
             ):
                 continue
             offer(
@@ -377,7 +378,8 @@ def session_arguments(
     session_id: str,
 ) -> list[str] | None:
     """claude-cc's arguments to start or resume the item's session; none while one by its name is running.
-    A name with a + starts the next session of its kind whatever runs, found holding every session on its base.
+    A name with a + starts a new session whatever runs, under the name as it is, which cc numbers.
+    A new session starts with session_id, so the item's resume finds it (main.resume).
     """
     spec = kind(item)
     session = None if spec else sessions.latest(found)
@@ -386,22 +388,19 @@ def session_arguments(
         prompt = item.session.prompt + (
             "" if item.confirm else notify_instruction(item)
         )
-        name = (
-            names.next_name(spec, (each.name for each in found))
-            if spec
-            else item.session.name
-        )
-        return chosen + ["-n", name, "--session-id", session_id, prompt]
+        return chosen + ["-n", item.session.name, "--session-id", session_id, prompt]
     if session.live:
         return None
     # The name first: cc names the window and checks an .envrc's session-name rule by the first -n or -r.
     return chosen + ["-n", item.session.name, "-r", session.id]
 
 
-def mark_pane(tmux: str, item: items.Item | None) -> None:
+def mark_pane(
+    tmux: str, item: items.Item | None, offer_path: Path | None = None
+) -> None:
     """Names this pane for the navigator while a confirmation screen shows (home/apps/tmux/navigator/model.py),
     by the item's label, else its key, and its icon; none takes the name off, before cc takes the pane over.
-    The name also tells a poll the screen still shows (open_windows).
+    The offer it shows tells a poll the screen still shows that item (open_windows).
     """
     pane = os.environ.get("TMUX_PANE")
     if not pane:
@@ -409,6 +408,7 @@ def mark_pane(tmux: str, item: items.Item | None) -> None:
     for option, value in (
         ("@inbox-item", (item.label or item.key) if item else ""),
         ("@inbox-icon", item.icon if item else ""),
+        ("@inbox-offer", str(offer_path) if item and offer_path else ""),
     ):
         arguments = [option, value] if value else ["-u", option]
         subprocess.run([tmux, "set", "-p", "-t", pane, *arguments], capture_output=True)
@@ -416,12 +416,12 @@ def mark_pane(tmux: str, item: items.Item | None) -> None:
 
 def screen_session(item: items.Item, found: list[sessions.Session]) -> dict:
     """What the confirmation screen hears of the session: its name, and none, past or running.
-    For a name with a + it is new, under the name the next session of its kind takes,
+    For a name with a + it is new, under the name as cc gets it,
     beside the sessions of its kind still open, which the screen warns of."""
     spec = kind(item)
     if spec:
         return {
-            "name": names.next_name(spec, (session.name for session in found)),
+            "name": item.session.name,
             "state": "new",
             # The latest first, the one the warning names.
             "open": [
@@ -449,7 +449,12 @@ def screen_session(item: items.Item, found: list[sessions.Session]) -> dict:
     }
 
 
-def ask(config: Config, item: items.Item, found: list[sessions.Session]) -> dict:
+def ask(
+    config: Config,
+    item: items.Item,
+    found: list[sessions.Session],
+    offer_path: Path,
+) -> dict:
     """Runs the item's confirmation screen and returns its decision; a screen that ends without one fails the window."""
     profiles, default = new_session.read_profiles(
         str(sessions.claude_path() / "profiles")
@@ -466,7 +471,7 @@ def ask(config: Config, item: items.Item, found: list[sessions.Session]) -> dict
             else default
         ),
     }
-    mark_pane(config.tools["tmux"], item)
+    mark_pane(config.tools["tmux"], item, offer_path)
     # The name comes off whatever happens to the screen, one that cannot even start included.
     try:
         result = subprocess.run(
@@ -530,7 +535,7 @@ def open_offer(config: Config, offer_path: Path) -> None:
     while True:
         found = current_sessions(config, offer, item)
         if item.confirm:
-            decision = ask(config, item, found)
+            decision = ask(config, item, found, offer.path)
             if decision["decision"] == "dismiss":
                 return
             profile = decision.get("profile") or profile
@@ -550,7 +555,6 @@ def open_offer(config: Config, offer_path: Path) -> None:
         session_id if started else now.session_id,
         profile or "",
         now.sessions,
-        arguments[arguments.index("-n") + 1] if started else now.session_name,
         now.problem,
     )
     start(config, item.session.checkout, item.session.output, arguments)

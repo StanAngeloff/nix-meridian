@@ -115,27 +115,31 @@ class NamesTest(unittest.TestCase):
 
     def test_a_window_open_for_the_session(self):
         windows = [
-            ("webapp@x-review-pr-1230[Other]", True),
-            ("-- Inbox --", False),
-            ("tools@x-something", False),
+            ("webapp@x-review-pr-1230[Other]", "/state/other.json"),
+            ("-- Inbox --", ""),
+            ("tools@x-something", ""),
         ]
         self.assertFalse(core.window_open(windows, "x-review-pr-123"))
         self.assertTrue(
             core.window_open(
-                windows + [("webapp@x-review-pr-123[Fix]", False)], "x-review-pr-123"
+                windows + [("webapp@x-review-pr-123[Fix]", "")], "x-review-pr-123"
             )
         )
         self.assertTrue(
-            core.window_open([("webapp@x-review-pr-123#2", False)], "x-review-pr-123")
+            core.window_open([("webapp@x-review-pr-123#2", "")], "x-review-pr-123")
         )
 
-    def test_a_window_that_shows_its_confirmation_screen(self):
-        windows = [("webapp@sc-4242/finish[Speed up]", False)]
-        self.assertTrue(core.window_open(windows, "sc-4242/finish"))
-        self.assertFalse(core.window_open(windows, "sc-4242/finish", screen=True))
+    def test_a_screen_shows_one_offer_whatever_its_window_is_called(self):
+        windows = [("webapp@sc-4242/finish[Speed up]", "/state/acme-webapp-77.json")]
         self.assertTrue(
-            core.window_open(
-                [("webapp@sc-4242/finish", True)], "sc-4242/finish", screen=True
+            core.screen_showing(windows, Path("/state/acme-webapp-77.json"))
+        )
+        self.assertFalse(
+            core.screen_showing(windows, Path("/state/acme-webapp-78.json"))
+        )
+        self.assertFalse(
+            core.screen_showing(
+                [("webapp@sc-4242/finish", "")], Path("/state/acme-webapp-77.json")
             )
         )
 
@@ -183,7 +187,8 @@ class SessionArgumentsTest(unittest.TestCase):
         running = sessions.Session("live", "x-review-pr-123", True, T)
         self.assertIsNone(core.session_arguments(item(), "work", [running], "uuid"))
 
-    def test_a_round_starts_the_next_of_its_kind_whatever_runs(self):
+    def test_a_round_starts_a_new_session_under_its_name_as_it_is_whatever_runs(self):
+        # cc's launcher numbers it as it starts, so two rounds started side by side never take the same number.
         found = [
             sessions.Session("a", "sc-4242/start", False, T),
             sessions.Session("b", "sc-4242/finish", False, T),
@@ -191,7 +196,7 @@ class SessionArgumentsTest(unittest.TestCase):
         ]
         self.assertEqual(
             core.session_arguments(round_item(), "work", found, "uuid"),
-            ["-P", "work", "-n", "sc-4242/finish#3", "--session-id", "uuid", "/finish"],
+            ["-P", "work", "-n", "sc-4242+finish", "--session-id", "uuid", "/finish"],
         )
 
 
@@ -342,7 +347,12 @@ class PollAndOpenTest(unittest.TestCase):
                 core.open_offer(self.config, self.offered_path())
         calls = (self.log / "tmux").read_text().splitlines()
         self.assertEqual(
-            calls[-2:], ["set -p -t %7 -u @inbox-item", "set -p -t %7 -u @inbox-icon"]
+            calls[-3:],
+            [
+                "set -p -t %7 -u @inbox-item",
+                "set -p -t %7 -u @inbox-icon",
+                "set -p -t %7 -u @inbox-offer",
+            ],
         )
 
     def test_a_poll_offers_once_then_again_for_a_newer_revision(self):
@@ -499,18 +509,17 @@ class PollAndOpenTest(unittest.TestCase):
         with mock.patch.object(core, "start") as start:
             core.open_offer(self.config, offer_path)
         session = json.loads(screen_input.read_text())["session"]
-        self.assertEqual(
-            (session["name"], session["state"]), ("sc-4242/finish#3", "new")
-        )
+        self.assertEqual((session["name"], session["state"]), ("sc-4242+finish", "new"))
         self.assertEqual(
             [found["name"] for found in session["open"]], ["sc-4242/finish#2"]
         )
         arguments = start.call_args.args[3]
         self.assertEqual(
-            arguments[:5], ["-P", "work", "-n", "sc-4242/finish#3", "--session-id"]
+            arguments[:5], ["-P", "work", "-n", "sc-4242+finish", "--session-id"]
         )
-        self.assertEqual(offers.load(offer_path).session_name, "sc-4242/finish#3")
-        # Resuming the item goes back to the round its window started.
+        self.assertEqual(offers.load(offer_path).session_id, arguments[5])
+        # cc numbers the round as it starts it; resuming the item goes back to that round, under that number.
+        self.transcript(arguments[5], "sc-4242/finish#3")
         import main
 
         with mock.patch.object(core, "start") as start:
@@ -525,15 +534,8 @@ class PollAndOpenTest(unittest.TestCase):
         core.poll(self.config, "github-feedback", self.routine)
         offer_path = offers.path(core.offers_path("github-feedback"), "acme/webapp#77")
         offer = offers.load(offer_path)
-        offers.write(
-            offer.path,
-            offer.record,
-            offer.offered_at,
-            "first",
-            "work",
-            [],
-            "sc-4242/finish",
-        )
+        offers.write(offer.path, offer.record, offer.offered_at, "first", "work", [])
+        self.transcript("first", "sc-4242/finish")
         record = {"sessionId": "second", "name": "sc-4242/finish#2", "status": "busy"}
         live = self.claude / "sessions" / f"{os.getpid()}.json"
         live.write_text(json.dumps(record))
@@ -548,6 +550,44 @@ class PollAndOpenTest(unittest.TestCase):
         live.write_text(
             json.dumps(record | {"sessionId": "first", "name": "sc-4242/finish"})
         )
+        with mock.patch.object(core, "start") as start, self.assertRaises(SystemExit):
+            main.resume(self.config, "github-feedback", None)
+        start.assert_not_called()
+
+    def test_two_pull_requests_of_one_story_each_resume_their_own_round(self):
+        self.routine_prints(
+            self.round_record(),
+            self.round_record(key="acme/webapp#78", summary="acme/webapp#78 · @bob"),
+        )
+        core.poll(self.config, "github-feedback", self.routine)
+        for key, session_id, title in (
+            ("acme/webapp#77", "first", "sc-4242/finish"),
+            ("acme/webapp#78", "second", "sc-4242/finish#2"),
+        ):
+            offer = offers.read(core.offers_path("github-feedback"), key)
+            offers.write(offer.path, offer.record, offer.offered_at, session_id)
+            self.transcript(session_id, title)
+        import main
+
+        for key, expected in (
+            ("acme/webapp#77", ["-P", "work", "-n", "sc-4242/finish", "-r", "first"]),
+            (
+                "acme/webapp#78",
+                ["-P", "work", "-n", "sc-4242/finish#2", "-r", "second"],
+            ),
+        ):
+            with mock.patch.object(core, "start") as start:
+                main.resume(self.config, "github-feedback", key)
+            self.assertEqual(start.call_args.args[3], expected)
+
+    def test_a_round_whose_session_is_not_found_reopens_no_other(self):
+        self.routine_prints(self.round_record())
+        core.poll(self.config, "github-feedback", self.routine)
+        offer = offers.read(core.offers_path("github-feedback"), "acme/webapp#77")
+        offers.write(offer.path, offer.record, offer.offered_at, "never-started")
+        self.transcript("other", "sc-4242/finish#2")
+        import main
+
         with mock.patch.object(core, "start") as start, self.assertRaises(SystemExit):
             main.resume(self.config, "github-feedback", None)
         start.assert_not_called()
@@ -574,8 +614,7 @@ class PollAndOpenTest(unittest.TestCase):
             core.open_offer(self.config, offer_path)
         offer = offers.load(offer_path)
         self.assertEqual(
-            (offer.problem, offer.session_name),
-            ("2 journals match: a, b", "sc-4242/finish"),
+            (offer.problem, bool(offer.session_id)), ("2 journals match: a, b", True)
         )
 
     def test_the_warning_names_the_latest_round_still_open(self):
@@ -585,7 +624,7 @@ class PollAndOpenTest(unittest.TestCase):
             sessions.Session("c", "sc-4242#4", True, T, "busy"),
         ]
         session = core.screen_session(round_item(), found)
-        self.assertEqual(session["name"], "sc-4242/finish#4")
+        self.assertEqual(session["name"], "sc-4242+finish")
         self.assertEqual(
             [found["name"] for found in session["open"]],
             ["sc-4242/finish#3", "sc-4242/finish#2"],
@@ -593,8 +632,9 @@ class PollAndOpenTest(unittest.TestCase):
 
     def test_no_second_round_while_the_first_still_shows_its_screen(self):
         self.routine_prints(self.round_record())
+        offer_path = offers.path(core.offers_path("github-feedback"), "acme/webapp#77")
         (self.log / "panes").write_text(
-            "webapp@sc-4242/finish[Speed up the export]\tapproved #77\n"
+            f"webapp@sc-4242/finish[Speed up the export]\t{offer_path}\n"
         )
         core.poll(self.config, "github-feedback", self.routine)
         self.assertFalse((self.log / "tmux-inbox").exists())
@@ -603,6 +643,31 @@ class PollAndOpenTest(unittest.TestCase):
         )
         core.poll(self.config, "github-feedback", self.routine)
         self.assertTrue((self.log / "tmux-inbox").exists())
+
+    def test_another_pull_request_of_the_story_gets_a_window_beside_the_first_screen(
+        self,
+    ):
+        # Both start sessions named sc-4242+finish, and the open screen is #76's, not #77's.
+        self.routine_prints(self.round_record())
+        other = offers.path(core.offers_path("github-feedback"), "acme/webapp#76")
+        (self.log / "panes").write_text(
+            f"webapp@sc-4242/finish[Speed up the export]\t{other}\n"
+        )
+        core.poll(self.config, "github-feedback", self.routine)
+        self.assertTrue((self.log / "tmux-inbox").exists())
+
+    def test_a_screen_marks_its_pane_with_the_offer_it_shows(self):
+        offer_path = offers.path(core.offers_path("github-feedback"), "acme/webapp#77")
+        with mock.patch.dict(os.environ, {"TMUX_PANE": "%7"}):
+            core.mark_pane(
+                self.config.tools["tmux"],
+                items.from_record(self.round_record()),
+                offer_path,
+            )
+            core.mark_pane(self.config.tools["tmux"], None)
+        calls = (self.log / "tmux").read_text().splitlines()
+        self.assertIn(f"set -p -t %7 @inbox-offer {offer_path}", calls)
+        self.assertEqual(calls[-1], "set -p -t %7 -u @inbox-offer")
 
     def test_a_screen_without_a_label_is_still_marked(self):
         with mock.patch.dict(os.environ, {"TMUX_PANE": "%7"}):

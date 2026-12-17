@@ -4,7 +4,9 @@ import unittest
 
 from tig_review import folder, last_command
 
-WORKTREE = "/home/user/projects/example/.claude/worktrees/feature-with-a-long-descriptive-name"
+WORKTREE = (
+    "/home/user/projects/example/.claude/worktrees/feature-with-a-long-descriptive-name"
+)
 
 
 class LastCommandTest(unittest.TestCase):
