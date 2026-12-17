@@ -13,5 +13,6 @@
   "response_types": [
     "code"
   ],
+  "application_type": "native",
   "token_endpoint_auth_method": "none"
 }
