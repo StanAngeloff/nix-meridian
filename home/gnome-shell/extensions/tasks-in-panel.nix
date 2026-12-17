@@ -7,8 +7,10 @@
   dconf.settings."org/gnome/shell/extensions/tasks-in-panel" = {
     animate-on-close = false;
     button-width = -1;
+    desaturate-icon = true;
     hover-raise-window = false;
     move-date = false;
+    multi-monitor = false;
     show-activities = true;
     show-favorites-menu = false;
     show-focused-window = true;
