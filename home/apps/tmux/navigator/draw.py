@@ -15,6 +15,9 @@ TERMINAL_FG = "#ffffff"
 STATUS_FG = "#9e9e9e"  # colour247, unfocused tab text
 FOCUSED_TAB_BG = "#00afff"  # colour39, the anchor
 FOCUSED_TAB_FG = "#000000"
+# Pane borders, pane-border-style and pane-active-border-style in tmux.conf.
+BORDER = "#444444"  # colour238
+BORDER_ACTIVE = "#a8a8a8"  # colour248
 FOCUSED_TAB_DIM = "#00557c"  # secondary text and lines on the cyan of the open window
 FOCUSED_TAB_HERE = "#003852"  # the line of the pane you are in: the same hue, lightness 24% down to 16%
 SESSION_FG = "#d0d0d0"  # colour252, as in status-left
@@ -192,6 +195,12 @@ class View:
     expanded: frozenset[str] = frozenset()
     # The pane under the cursor while the cursor's window has its panes grouped (g): its rows are marked, not the window's.
     cursor_pane: str = ""
+    # Border cells before each session's header: TITLE_LEAD in the navigator, whose top row tmux may draw (pane.py);
+    # none in the phone hub's list.
+    title_lead: int = 0
+    # The glyphs that round off each end of a session's name, as HEADER_CAPS in the navigator;
+    # without them the name is padded and ends in the glyphs' arrow.
+    header_caps: tuple[str, str] = ()
 
 
 class Canvas:
@@ -235,6 +244,13 @@ class Canvas:
 
     def text(self, y: int) -> str:
         return "".join(cell[0] for cell in self.cells[y])
+
+    def take_first_row(self) -> list[tuple]:
+        """Removes the top row and returns its cells; the rows below move up one, and so do their targets."""
+        first = self.cells.pop(0)
+        self.rows -= 1
+        self.targets = {row - 1: target for row, target in self.targets.items() if row}
+        return first
 
     def to_ansi(self) -> str:
         out = []
@@ -482,7 +498,18 @@ def list_lines(c: Canvas, view: View, sessions: list[Session]) -> list[Line]:
         if s:
             lines.append(Line(lambda y: None))
         lines.append(
-            Line(lambda y, session=session: draw_header(c, y, session, view.glyphs))
+            Line(
+                lambda y, session=session, s=s: draw_header(
+                    c,
+                    y,
+                    session,
+                    view.glyphs,
+                    view.title_lead,
+                    view.header_caps,
+                    title=bool(view.title_lead) and not s,
+                    focused=view.focused,
+                )
+            )
         )
         for w, window in enumerate(session.windows):
             # A section header first in its session has the session's own header right above it instead.
@@ -702,10 +729,63 @@ def draw_divider(c: Canvas, y: int, line: str) -> None:
     c.put(TRUNK_X, y, "│", DIMMER, underline=line)
 
 
-def draw_header(c: Canvas, y: int, session: Session, glyphs: Glyphs) -> None:
-    x = c.put(0, y, f" {session.name} ", SESSION_FG, SESSION_BG, bold=True)
+# The columns tmux draws of a pane's border before the pane's title, as screen-redraw.c starts the title 2 past the pane's left.
+# The navigator starts each session's header after as many of its own (View.title_lead),
+# so the first header reads the same whether the navigator draws it or hands it to tmux as its border title (border_title).
+TITLE_LEAD = 2
+# Nerd Font's left and right half circles (U+E0B6, U+E0B4), which the navigator rounds a session's name off with.
+HEADER_CAPS = ("\ue0b6", "\ue0b4")
+
+
+def draw_header(
+    c: Canvas,
+    y: int,
+    session: Session,
+    glyphs: Glyphs,
+    lead: int = 0,
+    caps: tuple[str, str] = (),
+    title: bool = False,
+    focused: bool = False,
+) -> None:
+    """A session's header. As the navigator's title, its first header, which tmux draws in the pane's top border
+    once the window has a title row, it reads like a pane's: its rule the border's colour, bright while the navigator
+    has focus, when the badge turns cyan, as the focused pane's title tab does.
+    """
+    rule = (BORDER_ACTIVE if focused else BORDER) if title else DIMMER
+    badge_fg, badge_bg = (
+        (FOCUSED_TAB_FG, FOCUSED_TAB_BG)
+        if title and focused
+        else (SESSION_FG, SESSION_BG)
+    )
+    c.put(0, y, "─" * lead, rule)
+    if caps:
+        x = c.put(lead, y, caps[0], badge_bg)
+        x = c.put(x, y, session.name, badge_fg, badge_bg, bold=True)
+        x = c.put(x, y, caps[1], badge_bg)
+        c.put(x, y, "─" * (c.cols - x), rule)
+        return
+    x = c.put(lead, y, f" {session.name} ", SESSION_FG, SESSION_BG, bold=True)
     x = c.put(x, y, glyphs.arrow, SESSION_BG)
     c.put(x + 1, y, "─" * (c.cols - x - 1), DIMMER)
+
+
+def border_title(cells: list[tuple]) -> str:
+    """A row of the canvas as a title tmux draws in the pane's top border, in tmux style markup:
+    what follows the border's own lead, without the rule or blanks at its end, as tmux draws its border on from there.
+    """
+    cells = cells[TITLE_LEAD:]
+    while cells and cells[-1][0] in "─ " and cells[-1][2] == TERMINAL_BG:
+        cells.pop()
+    out, previous = [], None
+    for character, fg, bg, bold, *_ in cells:
+        if (fg, bg, bold) != previous:
+            previous = (fg, bg, bold)
+            background = "default" if bg == TERMINAL_BG else bg
+            out.append(
+                f"#[default]#[fg={fg}]#[bg={background}]" + ("#[bold]" if bold else "")
+            )
+        out.append("##" if character == "#" else character)
+    return "".join(out) + ("#[default]" if out else "")
 
 
 HINTS = [

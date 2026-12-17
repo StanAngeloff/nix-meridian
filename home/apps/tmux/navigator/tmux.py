@@ -14,6 +14,9 @@ PANE = "@navigator-pane"  # the pane the navigator runs in
 SESSION = "@navigator-session"
 # How long an agent, workflow or shell that ended keeps its tick under its pane (agents.py), in seconds; 30 when unset.
 DONE_SECONDS = "@navigator-done-seconds"
+# The navigator's header, in tmux style markup, for tmux to draw in the border above the navigator's pane when the
+# window has a title row (abilities/tmux.pane-names.conf); a pane option, so it goes wherever the navigator goes.
+TITLE = "@navigator-title"
 WIDGETS = "@navigator-widgets"  # the status bar's widgets while open, in tmux style markup (widgets.py)
 WIDTH = "@navigator-width"  # columns of the navigator and of every placeholder
 MIN_WINDOW_WIDTH = (

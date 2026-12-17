@@ -47,6 +47,8 @@ def render(
     hints=None,
     glyphs=draw.NERD_FONT,
     expanded=frozenset(),
+    title_lead=0,
+    header_caps=(),
 ):
     view = draw.View(
         open_window="@1",
@@ -56,6 +58,8 @@ def render(
         help=help,
         glyphs=glyphs,
         expanded=expanded,
+        title_lead=title_lead,
+        header_caps=header_caps,
     )
     return draw.draw(sessions or SESSIONS, view, cols, rows, rules, hints)
 
@@ -285,6 +289,64 @@ class PaneNameTest(unittest.TestCase):
             {canvas.cells[0][i][1] for i in range(start, x)}, {draw.STATUS_FG}
         )
         self.assertEqual({canvas.cells[0][i][1] for i in range(start)}, {draw.DIM})
+
+
+def navigator(**arguments):
+    """Drawn as the navigator draws, its headers after the border's lead and rounded off (pane.py)."""
+    return render(title_lead=draw.TITLE_LEAD, header_caps=draw.HEADER_CAPS, **arguments)
+
+
+class BorderTitleTest(unittest.TestCase):
+    """Under a title row, the navigator's top row goes to tmux as its border title (pane.py)."""
+
+    def test_the_navigators_headers_are_rounded_off_after_the_lead(self):
+        left, right = draw.HEADER_CAPS
+        self.assertEqual(navigator().text(7), f"──{left}scratch{right}" + "─" * 19)
+        self.assertTrue(render().text(7).startswith(" scratch \ue0b0 ─"))
+
+    def test_the_header_after_the_lead_without_its_rule(self):
+        left, right = draw.HEADER_CAPS
+        title = draw.border_title(navigator(cols=36).cells[0])
+        self.assertEqual(
+            title,
+            f"#[default]#[fg={draw.SESSION_BG}]#[bg=default]{left}"
+            f"#[default]#[fg={draw.SESSION_FG}]#[bg={draw.SESSION_BG}]#[bold]default"
+            f"#[default]#[fg={draw.SESSION_BG}]#[bg=default]{right}#[default]",
+        )
+
+    def test_the_title_turns_cyan_and_its_rule_bright_while_focused(self):
+        for focused, badge, rule in (
+            (True, draw.FOCUSED_TAB_BG, draw.BORDER_ACTIVE),
+            (False, draw.SESSION_BG, draw.BORDER),
+        ):
+            canvas = navigator(focused=focused)
+            row = canvas.cells[0]
+            self.assertEqual((row[0][1], row[-1][1]), (rule, rule))
+            self.assertEqual({cell[2] for cell in row[3:10]}, {badge})
+            title = draw.border_title(row)
+            self.assertIn(f"#[bg={badge}]#[bold]default", title)
+            # The next session's header is the list's, not the pane's title: grey whatever the focus.
+            self.assertEqual(canvas.cells[7][3][2], draw.SESSION_BG)
+            self.assertEqual(canvas.cells[7][-1][1], draw.DIMMER)
+
+    def test_a_hash_is_doubled_as_tmux_reads_one_as_a_format(self):
+        canvas = navigator(sessions=[Session("sc-1#2", SESSIONS[0].windows)], cols=36)
+        self.assertIn("]sc-1##2#[", draw.border_title(canvas.cells[0]))
+
+    def test_taking_the_first_row_moves_the_rest_and_their_targets_up(self):
+        canvas = navigator(rows=14)
+        second, targets = canvas.text(1), dict(canvas.targets)
+        first = canvas.take_first_row()
+        self.assertTrue(
+            "".join(cell[0] for cell in first).startswith("──\ue0b6default\ue0b4─")
+        )
+        self.assertEqual((canvas.rows, len(canvas.cells)), (13, 13))
+        self.assertEqual(canvas.text(0), second)
+        self.assertEqual(
+            canvas.targets, {row - 1: t for row, t in targets.items() if row}
+        )
+        self.assertTrue(canvas.to_ansi().startswith("\x1b[1;1H"))
+        self.assertNotIn("\x1b[14;1H", canvas.to_ansi())
 
 
 class PlainGlyphTest(unittest.TestCase):

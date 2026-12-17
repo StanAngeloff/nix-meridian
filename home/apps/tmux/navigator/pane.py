@@ -20,19 +20,33 @@ import links
 import model
 import processes
 import widgets
-from tmux import DONE_SECONDS, WIDGETS, TmuxError, number_option, tmux
+from tmux import DONE_SECONDS, TITLE, WIDGETS, TmuxError, number_option, tmux
 
 POLL_SECONDS = 1.0
 DONE_SECONDS_DEFAULT = 30
 PROFILE_VARIABLE = "CLAUDE_BUBBLE_PROFILE"
 
 
-def read_snapshot(home: str) -> model.Snapshot:
+# Marks the line that tells the navigator's own first row in its window, among the panes and windows listed with it.
+TOP_MARKER = "navigator-top"
+
+
+def read_snapshot(home: str, own_pane: str = "") -> model.Snapshot:
+    """Every window and pane, and, given the navigator's own pane, where that pane starts in its window."""
+    own_top = ()
+    if own_pane:
+        top_format = TOP_MARKER + model.FIELD_SEPARATOR + "#{pane_top}"
+        own_top = (";", "display-message", "-p", "-t", own_pane, top_format)
     listing = tmux(
         *("list-panes", "-a", "-F", model.PANES_FORMAT, ";"),
         *("list-windows", "-a", "-F", model.SECTIONS_FORMAT),
+        *own_top,
     )
     snapshot = model.parse(listing, home)
+    for line in listing.splitlines():
+        marker, _, top = line.partition(model.FIELD_SEPARATOR)
+        if marker == TOP_MARKER and top.isdigit():
+            snapshot.top = int(top)
     # A pane attached to a tmux of its own shows as tmux, not as whatever started it; Claude Code panes are skipped.
     for session in snapshot.sessions:
         for window in session.windows:
@@ -63,6 +77,7 @@ def run() -> None:
     scanner = agents.Scanner(home)
     linger = number_option(DONE_SECONDS, DONE_SECONDS_DEFAULT)
     shown_widgets = shown_profile = ""
+    shown_title = None
 
     # Signals only wake the loop; the wakeup descriptor turns them into something select can wait on.
     wake_read, wake_write = os.pipe()
@@ -86,7 +101,7 @@ def run() -> None:
         # costs this frame only: the last one stays on screen and the next turn asks again.
         # A server that goes away closes this pane, and its SIGHUP ends the navigator.
         try:
-            snapshot = read_snapshot(home)
+            snapshot = read_snapshot(home, own_pane)
             scanner.attach(snapshot.sessions, time.time(), linger)
             # The status bar's widgets: handed to tmux only when they change, and drawn at once the first time and when the
             # profile changes, as a window switch should not wait for the bar's own 5-second refresh.
@@ -127,11 +142,22 @@ def run() -> None:
                 cursor.help,
                 expanded=frozenset(cursor.expanded),
                 cursor_pane=cursor.pane,
+                title_lead=draw.TITLE_LEAD,
+                header_caps=draw.HEADER_CAPS,
             )
             hints = draw.GROUP_HINTS if cursor.pane and focused else None
+            # Under a title row, which tmux draws across the window once it has two panes or more beside the navigator,
+            # the list's top row goes to tmux as the navigator's border title, so the list starts on the same screen row
+            # with or without one, and switching windows does not move it.
+            titled = snapshot.top > 0
             canvas = draw.draw(
-                sessions, view, size.columns, size.lines, link_rules, hints
+                sessions, view, size.columns, size.lines + titled, link_rules, hints
             )
+            if titled:
+                title = draw.border_title(canvas.take_first_row())
+                if title != shown_title:
+                    tmux("set", "-p", "-t", own_pane, TITLE, title)
+                    shown_title = title
             frame = canvas.to_ansi()
             if frame != previous_frame:
                 os.write(1, frame.encode())

@@ -186,6 +186,8 @@ class Snapshot:
         str, str
     ]  # pane ID → window ID, for every pane including the column
     active_panes: set[str]  # the active pane of each window
+    # The navigator's own first row within its window: 1 when tmux draws a title row above it (pane.read_snapshot).
+    top: int = 0
 
 
 def claude_task(title: str) -> str:
