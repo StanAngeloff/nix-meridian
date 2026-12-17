@@ -769,6 +769,17 @@ def draw_header(
     c.put(x + 1, y, "─" * (c.cols - x - 1), DIMMER)
 
 
+def draw_tab_title(c: Canvas, y: int, text: str) -> None:
+    """A title drawn where tmux draws a pane's in its top border, for a screen whose window has no title row:
+    the border's lead, the text on a grey tab between half blocks, as a session's name is grey, then the border.
+    """
+    c.put(0, y, "─" * TITLE_LEAD, BORDER)
+    x = c.put(TITLE_LEAD, y, "▐", SESSION_BG)
+    x = c.put_fitted(x, y, text, max(1, c.cols - x - 2), SESSION_FG, SESSION_BG)
+    x = c.put(x, y, "▌", SESSION_BG)
+    c.put(x, y, "─" * (c.cols - x), BORDER)
+
+
 def border_title(cells: list[tuple]) -> str:
     """A row of the canvas as a title tmux draws in the pane's top border, in tmux style markup:
     what follows the border's own lead, without the rule or blanks at its end, as tmux draws its border on from there.

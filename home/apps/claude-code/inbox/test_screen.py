@@ -1,5 +1,7 @@
 import unittest
 
+import draw
+
 import screen
 
 BODY = "Intro\r\n\r\n---\r\n\r\n<!-- template -->\r\n<details>\r\n<summary>Logs</summary>\r\n\r\nhidden\r\n</details>\r\n\r\n- [ ] todo\r\n- [x] done\r\n"
@@ -99,10 +101,23 @@ class KeysTest(unittest.TestCase):
             "sc-4242/finish#3  ⚠ sc-4242/finish#2 and 1 more still open, busy", rows[17]
         )
 
+    def test_the_title_is_a_grey_tab_on_the_border(self):
+        row = screen.Screen(request(state="past")).paint(100, 20).cells[0]
+        heading = row[3 : 3 + len("Review requested")]
+        self.assertEqual(
+            {(cell[1], cell[2]) for cell in heading},
+            {(draw.SESSION_FG, draw.SESSION_BG)},
+        )
+        self.assertEqual(
+            (row[0][1], row[2][1], row[-1][1]),
+            (draw.BORDER, draw.SESSION_BG, draw.BORDER),
+        )
+
     def test_the_frame_draws_the_title_and_the_branches(self):
         canvas = screen.Screen(request(state="past")).paint(100, 20)
         rows = [canvas.text(y) for y in range(20)]
-        self.assertIn("Review requested", rows[0])
+        # The heading on a tab between half blocks, as tmux draws a pane's title.
+        self.assertTrue(rows[0].startswith("──▐Review requested▌─"))
         self.assertTrue(rows[3][5:].startswith("Speed up the export"))
         self.assertTrue(rows[16].startswith("   ├─ work  personal"))
         self.assertTrue(rows[17].startswith("   └─ x-review-pr-123"))
