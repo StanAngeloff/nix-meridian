@@ -97,6 +97,27 @@ function _claude_expand_model_aliases() {
   fi
 }
 
+# Prints the effort _claude_expand_model_aliases left in _cli_args, the level the session starts with,
+# for claude-cc --print-effort: the inbox's confirmation screen lights it (inbox/screen.py).
+function _claude_print_effort() {
+  emulate -L zsh
+
+  local i
+  for (( i=1; i <= $#_cli_args; i++ )); do
+    case "${_cli_args[$i]}" in
+      --effort)
+        print -r -- "${_cli_args[$i+1]}"
+        return 0
+        ;;
+      --effort=*)
+        print -r -- "${_cli_args[$i]#--effort=}"
+        return 0
+        ;;
+    esac
+  done
+  return 1
+}
+
 # Succeeds when the launcher will hand these arguments to a subcommand handler instead of starting a session.
 # Mirrors the launcher's rule in bubble/bubble.sh, so the two must change together:
 # a registered subcommand word followed by more arguments, or coming last with no option as the last argument for Claude

@@ -102,7 +102,7 @@ in
     })
     ./mcp.nix
     (import ./notifications.nix { inherit claude-away; })
-    (import ./inbox { inherit claude-bubble claude-sessions; }) # scheduled sessions and pull requests, offered in the tmux inbox
+    (import ./inbox { inherit claude-bubble claude-sessions claude-cc; }) # scheduled sessions and pull requests, offered in the tmux inbox
     (import ./remote { inherit claude-cc; }) # phone remote access
     ./skills
   ];

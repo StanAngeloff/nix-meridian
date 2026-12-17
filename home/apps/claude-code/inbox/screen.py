@@ -1,13 +1,15 @@
 """What every confirmation screen shares, so a routine's screen draws only what is its own.
 
 A screen runs as the core asks (core.py):
-it reads its request on standard input (the item, what the core knows of the session, the profiles),
-draws and reads keys on the terminal, and prints its decision on standard output as one JSON line.
-Enter decides to start, with the profile chosen; q dismisses; Escape does nothing.
+it reads its request on standard input (the item, what the core knows of the session, the profiles,
+and the effort cc would start the session with), draws and reads keys on the terminal,
+and prints its decision on standard output as one JSON line.
+Enter decides to start, with the profile and the effort chosen; q dismisses; Escape does nothing.
+The effort's row starts on cc's own level, and a level is passed on only when it was moved off it.
 A session that starts anew each time, its name with a +, shows that name, which cc numbers as it starts, and warns of any of its kind still open.
 
 The frame draws as the phone hub's new-session screen does, with the navigator's painter (home/apps/tmux/navigator/draw.py):
-a header, the item as a row with its trunk, then the profiles and the session's name as its branches,
+a header, the item as a row with its trunk, then the profiles, the efforts and the session's name as its branches,
 the key hints at the foot.
 A routine's screen fills the body between them;
 Markdown goes through rich's renderer, recoloured into the navigator's palette and put on the same canvas cell by cell.
@@ -37,6 +39,8 @@ from rich.terminal_theme import MONOKAI
 from rich.theme import Theme
 
 RUNNING = "#ffaf00"
+# Claude Code's --effort levels, lowest first.
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 STARTED = "#4cb24c"  # the navigator's read Claude dot
 START = "\x1b[?1049h\x1b[?25l"
 END = "\x1b[0m\x1b[?25h\x1b[?1049l"
@@ -160,6 +164,9 @@ class Screen:
 
     request: dict
     profile: int = 0
+    effort: int = (
+        -1
+    )  # in EFFORTS; -1 while cc has not said which level it would start with
     scroll: int = 0
     lines: list = field(
         default_factory=list
@@ -167,6 +174,8 @@ class Screen:
     lines_width: int = 0
 
     def __post_init__(self):
+        if self.default_effort in EFFORTS:
+            self.effort = EFFORTS.index(self.default_effort)
         wanted = self.request.get("profile")
         if wanted in self.profiles:
             self.profile = self.profiles.index(wanted)
@@ -184,6 +193,16 @@ class Screen:
         return self.request.get("profiles") or []
 
     @property
+    def default_effort(self) -> str:
+        """The level cc would start the session with (claude-cc --print-effort), empty when it could not say."""
+        return (self.request.get("effort") or {}).get("default") or ""
+
+    @property
+    def efforts(self) -> list[str]:
+        """The levels the row offers: none without cc's own, as the row could light nothing to start from."""
+        return EFFORTS if self.effort >= 0 else []
+
+    @property
     def running(self) -> bool:
         return self.session.get("state") == "running"
 
@@ -195,6 +214,8 @@ class Screen:
         hints = [] if self.running else [("⏎", self.start_label())]
         if len(self.profiles) > 1 and not self.running:
             hints.append(("⇥", "profile"))
+        if self.efforts and not self.running:
+            hints.append(("← →", "effort"))
         return hints + [("j k", "scroll"), ("q", "dismiss")]
 
     def scrolling(self, width: int) -> list[list[Cell]]:
@@ -226,11 +247,13 @@ class Screen:
         self.draw_item_row(c, 2)
         y = self.draw_body(c, 3, width)
         foot = rows - 4
-        y = self.draw_scrolling(c, y, foot, width)
-        while y < foot:
+        # The branches end on the row above the hints: the profiles, the efforts when there are any, the session's name.
+        branches = foot - (1 if self.efforts else 0)
+        y = self.draw_scrolling(c, y, branches, width)
+        while y < branches:
             c.put(draw.TRUNK_X, y, "│", draw.DIMMER)
             y += 1
-        self.draw_branches(c, foot)
+        self.draw_branches(c, branches)
         draw.draw_hints(c, foot + 2, [self.hints()])
         return c
 
@@ -275,6 +298,9 @@ class Screen:
             else:
                 x = c.put(x, y, text, draw.DIM)
         y += 1
+        if self.efforts:
+            self.draw_efforts(c, y)
+            y += 1
         c.put(draw.TRUNK_X, y, "└─", draw.DIMMER)
         x = c.put(draw.CONTENT_X + 1, y, self.session.get("name", ""), draw.TEXT)
         state = self.session.get("state")
@@ -292,6 +318,23 @@ class Screen:
             active = datetime.fromisoformat(self.session["active_at"]).astimezone()
             x = c.put(x, y, draw.DOT, STARTED)
             c.put(x, y, f" started before, last active {active:%-d %b %H:%M}", draw.DIM)
+
+    def draw_efforts(self, c: draw.Canvas, y: int) -> None:
+        """Every level, the chosen one lit as the profile is, and cc's own named once the choice has left it."""
+        c.put(draw.TRUNK_X, y, "├─", draw.DIMMER)
+        x = draw.CONTENT_X
+        for index, level in enumerate(self.efforts):
+            text = f" {level} "
+            if index == self.effort:
+                x = c.put(
+                    x, y, text, draw.FOCUSED_TAB_FG, draw.FOCUSED_TAB_BG, bold=True
+                )
+            else:
+                x = c.put(x, y, text, draw.DIM)
+        if self.efforts[self.effort] != self.default_effort:
+            c.put_fitted(
+                x, y, f"  {self.default_effort} by default", c.cols - x - 1, draw.DIMMER
+            )
 
     def draw_still_open(self, c: draw.Canvas, x: int, y: int) -> None:
         """A warning after a new session's name of the sessions of its kind still open, which Enter leaves open."""
@@ -317,6 +360,10 @@ class Screen:
             return {"decision": "dismiss"}
         if key == new_session.TAB and self.profiles:
             self.profile = (self.profile + 1) % len(self.profiles)
+        elif key in ("h", "\x1b[D") and self.efforts:
+            self.effort = max(self.effort - 1, 0)
+        elif key in ("l", "\x1b[C") and self.efforts:
+            self.effort = min(self.effort + 1, len(self.efforts) - 1)
         elif key in ("j", "\x1b[B"):
             self.scroll += 1
         elif key in ("k", "\x1b[A"):
@@ -329,6 +376,8 @@ class Screen:
             decision = {"decision": "start"}
             if self.profiles:
                 decision["profile"] = self.profiles[self.profile]
+            if self.efforts and self.efforts[self.effort] != self.default_effort:
+                decision["effort"] = self.efforts[self.effort]
             return decision
         return None
 

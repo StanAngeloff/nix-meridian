@@ -44,7 +44,7 @@ class Config:
     command: str  # this program
     tools: dict[
         str, str
-    ]  # store paths: tmux, direnv, systemd-run, systemd-analyze, systemctl, notification
+    ]  # store paths: tmux, direnv, systemd-run, systemd-analyze, systemctl, notification, claude-cc
 
 
 def load_config(path: Path) -> Config:
@@ -376,14 +376,18 @@ def session_arguments(
     profile: str | None,
     found: list[sessions.Session],
     session_id: str,
+    effort: str | None = None,
 ) -> list[str] | None:
     """claude-cc's arguments to start or resume the item's session; none while one by its name is running.
     A name with a + starts a new session whatever runs, under the name as it is, which cc numbers.
     A new session starts with session_id, so the item's resume finds it (main.resume).
+    An effort chosen on the confirmation screen goes as cc's --effort; without one, cc picks its own.
     """
     spec = kind(item)
     session = None if spec else sessions.latest(found)
-    chosen = ["-P", profile] if profile else []
+    chosen = (["-P", profile] if profile else []) + (
+        ["--effort", effort] if effort else []
+    )
     if session is None:
         prompt = item.session.prompt + (
             "" if item.confirm else notify_instruction(item)
@@ -450,6 +454,23 @@ def screen_session(item: items.Item, found: list[sessions.Session]) -> dict:
     }
 
 
+def cc_effort(config: Config) -> str:
+    """The effort cc would start a session with, its own answer (claude-cc --print-effort); empty when it cannot say.
+    Only its arguments and its model decide that, so the checkout's .envrc is not loaded for it.
+    """
+    try:
+        result = subprocess.run(
+            [config.tools["claude-cc"], "--print-effort"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
 def ask(
     config: Config,
     item: items.Item,
@@ -472,6 +493,9 @@ def ask(
             else default
         ),
     }
+    effort = cc_effort(config)
+    if effort:
+        request["effort"] = {"default": effort}
     mark_pane(config.tools["tmux"], item, offer_path)
     # The name comes off whatever happens to the screen, one that cannot even start included.
     try:
@@ -532,6 +556,7 @@ def open_offer(config: Config, offer_path: Path) -> None:
         sys.exit(f"claude-inbox: no offer in {offer_path}")
     item = items.from_record(offer.record)
     profile = item.session.profile
+    effort = None
     session_id = str(uuid.uuid4())
     while True:
         found = current_sessions(config, offer, item)
@@ -540,8 +565,9 @@ def open_offer(config: Config, offer_path: Path) -> None:
             if decision["decision"] == "dismiss":
                 return
             profile = decision.get("profile") or profile
+            effort = decision.get("effort")
             found = current_sessions(config, offer, item)
-        arguments = session_arguments(item, profile, found, session_id)
+        arguments = session_arguments(item, profile, found, session_id, effort)
         if arguments is not None:
             break
         if not item.confirm:

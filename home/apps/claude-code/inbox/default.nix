@@ -4,7 +4,11 @@
 # sessions at fixed times (routines/schedule), the review requests on GitHub (routines/github-reviews),
 # and the reviews of Stan's own pull requests there (routines/github-feedback).
 # Each routine adds itself to nix-meridian.claude.inbox.routines, and the core runs it.
-{ claude-bubble, claude-sessions }:
+{
+  claude-bubble,
+  claude-sessions,
+  claude-cc,
+}:
 {
   config,
   lib,
@@ -21,7 +25,7 @@ let
       links = import ../footer-links.nix;
     };
     inherit (claude-bubble) notification;
-    inherit claude-sessions;
+    inherit claude-sessions claude-cc;
   };
 
   routineType = types.submodule {

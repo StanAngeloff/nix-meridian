@@ -39,7 +39,18 @@ writeTextFile {
     source ${../initialize.zsh}
 
     typeset -ga _cli_args=( "$@" )
+    # claude-cc --print-effort [<arguments>] prints the effort a session with those arguments starts with, and stops there,
+    # before the session name, the window or the bubble: the inbox's confirmation screen lights it (../inbox/core.py).
+    typeset print_effort=0
+    if [[ "''${_cli_args[1]-}" == --print-effort ]]; then
+      print_effort=1
+      shift _cli_args
+    fi
     _claude_expand_model_aliases ${lib.escapeShellArg baseModel}
+    if (( print_effort )); then
+      _claude_print_effort
+      exit
+    fi
     _claude_resolve_session_name ${lib.getExe claude-sessions} || exit
     _claude_bubble_initialize "''${_cli_args[@]}" || exit
     typeset -a bubble_command=( ${lib.getExe claude-bubble} ${lib.escapeShellArgs bubbleArgs} "''${_cli_args[@]}" )

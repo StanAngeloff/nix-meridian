@@ -179,6 +179,16 @@ class SessionArgumentsTest(unittest.TestCase):
         )
         self.assertIn("--open /srv/out/report.md", arguments[4])
 
+    def test_an_effort_chosen_on_the_screen_goes_to_cc(self):
+        self.assertEqual(
+            core.session_arguments(item(), "work", [], "uuid", "medium")[:6],
+            ["-P", "work", "--effort", "medium", "-n", "x-review-pr-123"],
+        )
+        self.assertEqual(
+            core.session_arguments(item(), None, [past(T)], "uuid", "high"),
+            ["--effort", "high", "-n", "x-review-pr-123", "-r", "old"],
+        )
+
     def test_a_past_session_is_resumed_and_a_running_one_left_alone(self):
         self.assertEqual(
             core.session_arguments(item(), "work", [past(T)], "uuid"),
@@ -230,6 +240,13 @@ class PollAndOpenTest(unittest.TestCase):
         systemd_run = executable(
             bin_path / "systemd-run", f'printf "%s\\n" "$@" > {self.log}/notification\n'
         )
+        # Answers as cc does when asked which effort a session would start with, and never starts one.
+        self.cc_effort = root / "cc-effort"
+        self.cc_effort.write_text("xhigh\n")
+        claude_cc = executable(
+            bin_path / "claude-cc-stand-in",
+            f'[ "$1" = --print-effort ] && [ -s {self.cc_effort} ] && cat {self.cc_effort} && exit 0; exit 1\n',
+        )
         self.config = core.Config(
             command="/bin/claude-inbox",
             tools={
@@ -237,6 +254,7 @@ class PollAndOpenTest(unittest.TestCase):
                 "systemd-run": systemd_run,
                 "notification": "/bin/notification",
                 "direnv": "/bin/direnv",
+                "claude-cc": claude_cc,
             },
         )
         self.claude = root / "claude"
@@ -733,6 +751,35 @@ class PollAndOpenTest(unittest.TestCase):
         self.assertEqual(request["item"]["title"], "Speed up the export")
         self.assertEqual(offers.load(offer_path).session_id, arguments[5])
         self.assertEqual(offers.load(offer_path).profile, "personal")
+
+    def test_the_screen_hears_ccs_effort_and_the_session_starts_at_the_chosen_one(self):
+        self.routine_prints(self.record())
+        core.poll(self.config, "github-reviews", self.routine)
+        screen_input = Path(self.directory.name) / "screen-input"
+        self.set_screen(
+            f"cat > {screen_input}; "
+            'echo \'{"decision": "start", "profile": "work", "effort": "medium"}\'\n'
+        )
+        with mock.patch.object(core, "start") as start:
+            core.open_offer(self.config, self.offered_path())
+        self.assertEqual(
+            json.loads(screen_input.read_text())["effort"], {"default": "xhigh"}
+        )
+        self.assertEqual(
+            start.call_args.args[3][:6],
+            ["-P", "work", "--effort", "medium", "-n", "x-review-pr-123"],
+        )
+
+    def test_without_ccs_answer_the_screen_hears_no_effort(self):
+        self.cc_effort.write_text("")
+        self.routine_prints(self.record())
+        core.poll(self.config, "github-reviews", self.routine)
+        screen_input = Path(self.directory.name) / "screen-input"
+        self.set_screen(f'cat > {screen_input}; echo \'{{"decision": "start"}}\'\n')
+        with mock.patch.object(core, "start") as start:
+            core.open_offer(self.config, self.offered_path())
+        self.assertNotIn("effort", json.loads(screen_input.read_text()))
+        self.assertNotIn("--effort", start.call_args.args[3])
 
     def test_a_dismissed_screen_starts_nothing_and_a_silent_one_fails(self):
         self.routine_prints(self.record())

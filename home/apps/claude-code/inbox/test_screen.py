@@ -9,11 +9,13 @@ def text(lines: list) -> list[str]:
     return ["".join(cell[0] for cell in line) for line in lines]
 
 
-def request(state="none", profiles=("work", "personal"), profile="work") -> dict:
+def request(
+    state="none", profiles=("work", "personal"), profile="work", effort=None
+) -> dict:
     session = {"name": "x-review-pr-123", "state": state}
     if state != "none":
         session |= {"status": "idle", "active_at": "2026-12-01T10:00:00+00:00"}
-    return {
+    found = {
         "item": {
             "key": "acme/webapp#123",
             "title": "Speed up the export",
@@ -23,6 +25,9 @@ def request(state="none", profiles=("work", "personal"), profile="work") -> dict
         "profiles": list(profiles),
         "profile": profile,
     }
+    if effort:
+        found["effort"] = {"default": effort}
+    return found
 
 
 class MarkdownTest(unittest.TestCase):
@@ -106,3 +111,38 @@ class KeysTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EffortTest(unittest.TestCase):
+    def test_the_row_starts_on_the_level_cc_would_take_and_arrows_move_along_it(self):
+        s = screen.Screen(request(effort="xhigh"))
+        self.assertIn(("← →", "effort"), s.hints())
+        rows = [s.paint(100, 20).text(y) for y in range(20)]
+        self.assertIn("├─ low  medium  high  xhigh  max", rows[16])
+        self.assertNotIn("by default", rows[16])
+        for key in ("\x1b[D", "h"):
+            s.key(key)
+        rows = [s.paint(100, 20).text(y) for y in range(20)]
+        self.assertIn("xhigh by default", rows[16])
+        self.assertEqual(
+            s.key("\r"), {"decision": "start", "profile": "work", "effort": "medium"}
+        )
+
+    def test_the_ends_hold_and_the_default_level_passes_nothing(self):
+        s = screen.Screen(request(effort="max"))
+        for key in ("\x1b[C", "l", "l"):
+            s.key(key)
+        self.assertEqual(s.key("\r"), {"decision": "start", "profile": "work"})
+        for _ in range(9):
+            s.key("\x1b[D")
+        self.assertEqual(
+            s.key("\r"), {"decision": "start", "profile": "work", "effort": "low"}
+        )
+
+    def test_without_cc_s_answer_there_is_no_row_and_no_effort(self):
+        s = screen.Screen(request())
+        self.assertNotIn(("← →", "effort"), s.hints())
+        rows = [s.paint(100, 20).text(y) for y in range(20)]
+        self.assertFalse(any("xhigh" in row for row in rows))
+        s.key("\x1b[D")
+        self.assertEqual(s.key("\r"), {"decision": "start", "profile": "work"})

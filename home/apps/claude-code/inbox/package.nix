@@ -14,6 +14,8 @@
   notification,
   # Claude Code sessions by name (../sessions), whose modules the core imports.
   claude-sessions,
+  # cc's launcher (../cc), asked which effort a session would start with.
+  claude-cc,
 }:
 let
   pythonPath = [
@@ -32,6 +34,7 @@ let
         systemd-analyze = "${systemd}/bin/systemd-analyze";
         systemctl = "${systemd}/bin/systemctl";
         notification = lib.getExe notification;
+        claude-cc = lib.getExe claude-cc;
       };
       pythonPath = lib.concatMap (lib.splitString ":") pythonPath;
     }
