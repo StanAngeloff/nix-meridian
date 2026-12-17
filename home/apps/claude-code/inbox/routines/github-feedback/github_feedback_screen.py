@@ -52,9 +52,18 @@ class FeedbackScreen(screen.Screen):
             y += 1
         c.put(draw.TRUNK_X, y, "│", draw.DIMMER)
         x = c.put(draw.CONTENT_X, y, "journal ", draw.DIM)
-        x = c.put(x, y, pr.get("journal", ""), draw.TEXT)
+        x = c.put(x, y, pr.get("journal") or "none", draw.TEXT)
         if pr.get("found_by"):
             c.put_fitted(x, y, f" · from {pr['found_by']}", c.cols - x - 1, draw.DIM)
+        elif not pr.get("journal"):
+            # Offered without one (prompts.withoutJournal): its prompt asks the session to look.
+            c.put_fitted(
+                x,
+                y,
+                " · the session looks for work that mentions it",
+                c.cols - x - 1,
+                draw.DIM,
+            )
         y += 1
         c.put(draw.TRUNK_X, y, "│", draw.DIMMER)
         url = pr.get("url", "")

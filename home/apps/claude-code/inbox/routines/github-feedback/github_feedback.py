@@ -5,13 +5,16 @@ A review counts when a person gave it: Stan's own, which every reply of his in a
 Each pull request with such a review becomes an item keyed owner/name#number.
 Its revision is the latest of those reviews, and its answer the latest of Stan's own reviews and comments,
 so the round is every review since he last replied: each reviewer's latest verdict, a comment only when they gave none.
-The session finishes the story: the repository's entry (entries/<owner>--<name>.nix) gives its checkout, name, prompt
-and profile, with {{repository}}, {{number}}, {{journal}}, {{story}} and {{verdict}} filled in,
+The session finishes the story: the repository's entry (entries/<owner>--<name>.nix) gives its checkout, name, prompts
+and profile, with {{repository}}, {{number}}, {{url}}, {{journal}}, {{story}} and {{verdict}} filled in,
 the verdict in words, such as "a request for changes from @bob and an approval from @alice".
 The journal is one folder in the entry's folder of journals: the one for a story the branch or the title names,
 the one named for the branch, as chore-<slug> or <slug> for chore/<slug>, or the one named for the number, pr-<number>.
 Only when none of them is there do the stories the description names count, as a description names other stories too.
-No journal, or more than one, leaves no session to start: the item carries the problem, which a notification shows.
+With no journal, an entry's prompts.withoutJournal still offers the round: that session looks for the work itself,
+as a journal of a story may well mention the pull request, and a pull request made without one is dismissed.
+An entry without it, or more than one journal, leaves no session to start: the item carries the problem,
+which a notification shows.
 """
 
 import json
@@ -219,10 +222,13 @@ def to_items(
         values = {
             "repository": repository,
             "number": str(number),
+            "url": node["url"],
             "journal": journal.name if journal else "",
             "story": story,
             "verdict": in_words(round_),
         }
+        prompts = entry["prompts"]
+        unlinked = None if matched else prompts.get("withoutJournal")
         record = {
             "key": key,
             "title": title,
@@ -236,7 +242,7 @@ def to_items(
             "session": {
                 "checkout": entry["checkout"],
                 "name": fill(entry["session"], values),
-                "prompt": fill(entry["prompt"], values),
+                "prompt": fill(unlinked or prompts["withJournal"], values),
                 "profile": entry.get("profile"),
             },
             "confirm": screen,
@@ -258,7 +264,7 @@ def to_items(
                 ],
             },
         }
-        if journal is None:
+        if journal is None and not unlinked:
             record["problem"] = problem(matched, number, head, title)
         found.append(record)
     return found

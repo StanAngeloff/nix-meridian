@@ -2,6 +2,9 @@
   checkout = "/data/projects/github.com/cosuno/cosuno";
   journals = "/data/tmp/cosuno/journals";
   session = "{{story}}+finish";
-  prompt = "/stans-additions:finish-story {{journal}} #{{number}} has received {{verdict}}";
+  prompts = {
+    withJournal = "/stans-additions:finish-story {{journal}} #{{number}} has received {{verdict}}";
+    withoutJournal = "/stans-additions:finish-story {{url}} has received {{verdict}}. This work doesn't have a dedicated journal. Look for ongoing work that mentions it.";
+  };
   profile = "cosuno";
 }

@@ -1,7 +1,7 @@
 # The github-feedback routine: reviews of Stan's own pull requests,
 # found every five minutes by a GitHub search (./github_feedback.py),
 # each round offered in the inbox behind its confirmation screen (./github_feedback_screen.py),
-# or, without a journal, as a notification.
+# or, without a journal and without prompts.withoutJournal, as a notification.
 # Every file in ./entries declares one watched repository under nix-meridian.claude.github-feedback, named owner--name.nix for it.
 { claude-inbox }:
 {
@@ -38,10 +38,23 @@ let
           example = "{{story}}+finish";
           description = "The session's name, {{story}} standing for the journal's sc-<id>, else its folder's name, and {{number}} for the pull request's, ending in a + and a stage or not: each round starts a new session, sc-4242/finish, then sc-4242/finish#2 and on.";
         };
-        prompt = mkOption {
-          type = types.nonEmptyStr;
-          example = "/finish-story {{journal}} #{{number}} has received {{verdict}}";
-          description = "The prompt the session starts with, {{journal}} standing for the journal's folder name, {{verdict}} for the round in words, and {{repository}}, {{number}} and {{story}} as in the name.";
+        prompts = mkOption {
+          description = "The prompts the session starts with, by whether the pull request's journal was found, {{journal}} standing for the journal's folder name, {{verdict}} for the round in words, {{url}} for the pull request's link, and {{repository}}, {{number}} and {{story}} as in the name.";
+          type = types.submodule {
+            options = {
+              withJournal = mkOption {
+                type = types.nonEmptyStr;
+                example = "/finish-story {{journal}} #{{number}} has received {{verdict}}";
+                description = "The prompt for a pull request whose journal was found.";
+              };
+              withoutJournal = mkOption {
+                type = types.nullOr types.nonEmptyStr;
+                default = null;
+                example = "/finish-story {{url}} has received {{verdict}}. This work doesn't have a dedicated journal. Look for ongoing work that mentions it.";
+                description = "The prompt for a pull request no journal is found for, so its round is still offered and its session looks for the work itself; null sends a notification instead.";
+              };
+            };
+          };
         };
         profile = mkOption {
           type = types.nullOr types.str;

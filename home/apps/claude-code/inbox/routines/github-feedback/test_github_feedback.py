@@ -9,7 +9,10 @@ REPOSITORIES = {
         "checkout": "/srv/code/webapp",
         "journals": "/srv/journals",
         "session": "{{story}}+finish",
-        "prompt": "/finish {{journal}} #{{number}} has received {{verdict}}",
+        "prompts": {
+            "withJournal": "/finish {{journal}} #{{number}} has received {{verdict}}",
+            "withoutJournal": None,
+        },
         "profile": "work",
     },
 }
@@ -56,17 +59,30 @@ def response(*nodes: dict) -> dict:
     return {"data": {"viewer": {"login": "stan"}, "search": {"nodes": list(nodes)}}}
 
 
-def records(*nodes: dict, journals=JOURNALS) -> list[dict]:
+# An entry with a prompt for a pull request no journal is named for.
+UNLINKED = {
+    "acme/webapp": REPOSITORIES["acme/webapp"]
+    | {
+        "prompts": REPOSITORIES["acme/webapp"]["prompts"]
+        | {
+            "withoutJournal": "/finish {{url}} has received {{verdict}}."
+            " This work doesn't have a dedicated journal. Look for ongoing work that mentions it."
+        }
+    }
+}
+
+
+def records(*nodes: dict, journals=JOURNALS, repositories=REPOSITORIES) -> list[dict]:
     return github_feedback.to_items(
         response(*nodes),
-        REPOSITORIES,
+        repositories,
         ["claude-inbox", "screen", "github-feedback"],
         lambda _: list(journals),
     )
 
 
-def one(*nodes: dict, journals=JOURNALS) -> items.Item:
-    (record,) = records(*nodes, journals=journals)
+def one(*nodes: dict, journals=JOURNALS, repositories=REPOSITORIES) -> items.Item:
+    (record,) = records(*nodes, journals=journals, repositories=repositories)
     return items.from_record(record)
 
 
@@ -220,8 +236,64 @@ class JournalTest(unittest.TestCase):
         )
         self.assertEqual(item.session.name, "sc-9999+finish")
 
+    def test_without_a_journal_the_entrys_other_prompt_offers_it(self):
+        item = one(
+            node([APPROVED], head="chore/misc", title="Misc"),
+            journals=[],
+            repositories=UNLINKED,
+        )
+        self.assertEqual(item.problem, "")
+        self.assertEqual(item.session.name, "pr-77+finish")
+        self.assertEqual(
+            item.session.prompt,
+            "/finish https://github.com/acme/webapp/pull/77 has received an approval from @alice."
+            " This work doesn't have a dedicated journal. Look for ongoing work that mentions it.",
+        )
+        self.assertEqual(item.details["journal"], "")
+
+    def test_two_journals_stay_a_problem_with_the_other_prompt_too(self):
+        item = one(
+            node([APPROVED], head="sc-5151/split", title="[sc-5151] Split"),
+            repositories=UNLINKED,
+        )
+        self.assertEqual(
+            item.problem, "2 journals match: sc-5150+5151, sc-5151-split-imports"
+        )
+
 
 class ScreenTest(unittest.TestCase):
+    def test_a_pull_request_without_a_journal_says_so(self):
+        (record,) = records(
+            node([APPROVED], head="chore/misc", title="Misc"),
+            journals=[],
+            repositories=UNLINKED,
+        )
+        request = {
+            "item": record["details"]
+            | {
+                "title": record["title"],
+                "heading": record["heading"],
+                "key": record["key"],
+            },
+            "session": {
+                "name": "pr-77+finish",
+                "state": "new",
+                "open": [],
+                "prompt": record["session"]["prompt"],
+            },
+            "profiles": ["work"],
+            "profile": "work",
+        }
+        canvas = github_feedback_screen.FeedbackScreen(request).paint(120, 30)
+        rows = [canvas.text(y) for y in range(30)]
+        self.assertTrue(
+            any(
+                "journal none · the session looks for work that mentions it" in row
+                for row in rows
+            ),
+            rows,
+        )
+
     def test_draws_the_round_the_journal_and_the_prompt(self):
         (record,) = records(
             node([APPROVED, review("bob", "CHANGES_REQUESTED", "2026-12-01T10:01:00Z")])
