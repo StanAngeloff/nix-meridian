@@ -65,7 +65,7 @@ UNLINKED = {
     | {
         "prompts": REPOSITORIES["acme/webapp"]["prompts"]
         | {
-            "withoutJournal": "/finish {{url}} has received {{verdict}}."
+            "withoutJournal": "/finish {{repository}}#{{number}} has received {{verdict}}."
             " This work doesn't have a dedicated journal. Look for ongoing work that mentions it."
         }
     }
@@ -254,7 +254,7 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(item.session.name, "pr-77+finish")
         self.assertEqual(
             item.session.prompt,
-            "/finish https://github.com/acme/webapp/pull/77 has received an approval from @alice."
+            "/finish acme/webapp#77 has received an approval from @alice."
             " This work doesn't have a dedicated journal. Look for ongoing work that mentions it.",
         )
         self.assertEqual(item.details["journal"], "")

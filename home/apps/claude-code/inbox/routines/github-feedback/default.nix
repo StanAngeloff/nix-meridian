@@ -39,7 +39,7 @@ let
           description = "The session's name, {{story}} standing for the journal's sc-<id>, else its folder's name, and {{number}} for the pull request's, ending in a + and a stage or not: each round starts a new session, sc-4242/finish, then sc-4242/finish#2 and on.";
         };
         prompts = mkOption {
-          description = "The prompts the session starts with, by whether the pull request's journal was found, {{journal}} standing for the journal's folder name, {{verdict}} for the round in words, {{url}} for the pull request's link, and {{repository}}, {{number}} and {{story}} as in the name.";
+          description = "The prompts the session starts with, by whether the pull request's journal was found, {{journal}} standing for the journal's folder name, {{verdict}} for the round in words, and {{repository}}, {{number}} and {{story}} as in the name.";
           type = types.submodule {
             options = {
               withJournal = mkOption {
@@ -50,7 +50,7 @@ let
               withoutJournal = mkOption {
                 type = types.nullOr types.nonEmptyStr;
                 default = null;
-                example = "/finish-story {{url}} has received {{verdict}}. This work doesn't have a dedicated journal. Look for ongoing work that mentions it.";
+                example = "/finish-story {{repository}}#{{number}} has received {{verdict}}. This work doesn't have a dedicated journal. Look for ongoing work that mentions it.";
                 description = "The prompt for a pull request no journal is found for, so its round is still offered and its session looks for the work itself; null sends a notification instead.";
               };
             };
