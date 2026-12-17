@@ -45,6 +45,7 @@ FIELDS = [
     "window_layout",
     "pane_last",
     "@claude-blocked-agents",
+    "@inbox-tone",
 ]
 PANES_FORMAT = FIELD_SEPARATOR.join("#{" + name + "}" for name in FIELDS)
 # A window option: a section header's colour, a name in draw.SECTION_HUES; the section is grey without it.
@@ -112,6 +113,8 @@ class Pane:
     # An inbox item's confirmation screen: the label and the icon name the inbox gives its pane (@inbox-item, @inbox-icon).
     inbox_item: str = ""
     inbox_icon: str = ""
+    # How its label's words read, good, mixed or bad, tinted by draw.py; empty leaves them grey (@inbox-tone).
+    inbox_tone: str = ""
     # The sub-agents whose permission prompts wait, by agent ID (@claude-blocked-agents, home/apps/tmux/claude-state.conf).
     blocked_agents: frozenset[str] = frozenset()
     # While Claude Code here sleeps deeply until a timer (agents.deep_sleep): when it wakes, and how many more timers
@@ -250,6 +253,7 @@ def parse(text: str, home: str) -> Snapshot:
             window_layout,
             last,
             blocked_agents,
+            inbox_tone,
         ) = fields
         pane_windows[pane_id] = window_id
         layouts.setdefault(window_id, window_layout)
@@ -280,6 +284,7 @@ def parse(text: str, home: str) -> Snapshot:
         pane.last = last == "1"
         pane.blocked_agents = frozenset(blocked_agents.split())
         pane.inbox_item, pane.inbox_icon = inbox_item, inbox_icon
+        pane.inbox_tone = inbox_tone
         session.windows[-1].panes.append(pane)
     for session in sessions.values():
         for window in session.windows:

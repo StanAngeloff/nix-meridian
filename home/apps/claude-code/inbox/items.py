@@ -10,6 +10,7 @@
      "summary": "acme/webapp#123 · @alice", optional: the rest of the notification's body
      "label": "review request #123",        optional: the pane's name in the navigator while the screen shows
      "icon": "pull-request",                optional: the pane's icon there, a name the navigator knows
+     "tone": "good",                        optional: how the label's words read there: good, mixed or bad, else grey
      "confirm": ["claude-inbox", "screen", "github-reviews"],
                                             optional: the confirmation screen; without one the session starts at once
      "problem": "No journal for sc-4242",   optional: why there is no session to offer; a notification says so instead
@@ -46,6 +47,7 @@ class Item:
     summary: str = ""
     label: str = ""
     icon: str = ""
+    tone: str = ""
     confirm: list[str] | None = None
     problem: str = ""
     link: str = ""
@@ -80,6 +82,7 @@ def from_record(record: dict) -> Item:
             summary=str(record.get("summary") or ""),
             label=str(record.get("label") or ""),
             icon=str(record.get("icon") or ""),
+            tone=str(record.get("tone") or ""),
             confirm=(
                 [str(part) for part in record["confirm"]]
                 if record.get("confirm")

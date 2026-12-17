@@ -95,6 +95,7 @@ class RoundTest(unittest.TestCase):
         self.assertEqual(item.key, "acme/webapp#77")
         self.assertEqual(item.heading, "Approved")
         self.assertEqual(item.label, "approved #77")
+        self.assertEqual(item.tone, "good")
         self.assertEqual(item.revision, items.timestamp("2026-12-01T09:10:00Z"))
         self.assertIsNone(item.answered_at)
         self.assertEqual(item.link, "https://github.com/acme/webapp/pull/77")
@@ -117,7 +118,7 @@ class RoundTest(unittest.TestCase):
                 ]
             )
         )
-        self.assertEqual(item.heading, "Changes requested")
+        self.assertEqual((item.heading, item.tone), ("Changes requested", "bad"))
         self.assertEqual(item.answered_at, items.timestamp("2026-12-01T08:00:00Z"))
         self.assertEqual(item.revision, items.timestamp("2026-12-01T10:01:00Z"))
         self.assertEqual(
@@ -129,6 +130,13 @@ class RoundTest(unittest.TestCase):
             "/finish sc-4242-faster-export #77 has received a request for changes from @bob and an approval from @alice",
         )
         self.assertEqual(item.summary, "acme/webapp#77 · @bob, @alice")
+
+    def test_a_round_of_comments_alone_reads_as_commented(self):
+        item = one(node([review("bob", "COMMENTED", "2026-12-01T10:00:00Z")]))
+        self.assertEqual(
+            (item.heading, item.label, item.tone),
+            ("Commented", "commented #77", "mixed"),
+        )
 
     def test_a_comment_of_stans_answers_the_round_too(self):
         comment = {"createdAt": "2026-12-01T11:00:00Z", "author": {"login": "stan"}}

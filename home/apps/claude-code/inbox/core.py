@@ -399,7 +399,7 @@ def mark_pane(
     tmux: str, item: items.Item | None, offer_path: Path | None = None
 ) -> None:
     """Names this pane for the navigator while a confirmation screen shows (home/apps/tmux/navigator/model.py),
-    by the item's label, else its key, and its icon; none takes the name off, before cc takes the pane over.
+    by the item's label, else its key, its icon and its label's tone; none takes the name off, before cc takes the pane over.
     The offer it shows tells a poll the screen still shows that item (open_windows).
     """
     pane = os.environ.get("TMUX_PANE")
@@ -408,6 +408,7 @@ def mark_pane(
     for option, value in (
         ("@inbox-item", (item.label or item.key) if item else ""),
         ("@inbox-icon", item.icon if item else ""),
+        ("@inbox-tone", item.tone if item else ""),
         ("@inbox-offer", str(offer_path) if item and offer_path else ""),
     ):
         arguments = [option, value] if value else ["-u", option]

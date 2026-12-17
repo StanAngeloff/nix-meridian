@@ -31,6 +31,10 @@ class ParseTest(unittest.TestCase):
         self.assertIsNone(item.session.output)
         self.assertEqual(item.confirm, ["claude-inbox", "screen", "github-reviews"])
         self.assertEqual(item.details, {"number": 123})
+        self.assertEqual(item.tone, "")
+
+    def test_a_tone_tints_the_label(self):
+        self.assertEqual(items.from_record(RECORD | {"tone": "good"}).tone, "good")
 
     def test_without_a_screen_it_starts_at_once(self):
         record = RECORD | {"confirm": None}

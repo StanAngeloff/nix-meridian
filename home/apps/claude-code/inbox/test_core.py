@@ -347,10 +347,11 @@ class PollAndOpenTest(unittest.TestCase):
                 core.open_offer(self.config, self.offered_path())
         calls = (self.log / "tmux").read_text().splitlines()
         self.assertEqual(
-            calls[-3:],
+            calls[-4:],
             [
                 "set -p -t %7 -u @inbox-item",
                 "set -p -t %7 -u @inbox-icon",
+                "set -p -t %7 -u @inbox-tone",
                 "set -p -t %7 -u @inbox-offer",
             ],
         )
@@ -668,6 +669,17 @@ class PollAndOpenTest(unittest.TestCase):
         calls = (self.log / "tmux").read_text().splitlines()
         self.assertIn(f"set -p -t %7 @inbox-offer {offer_path}", calls)
         self.assertEqual(calls[-1], "set -p -t %7 -u @inbox-offer")
+
+    def test_a_screen_marks_its_pane_with_the_tone_of_its_label(self):
+        with mock.patch.dict(os.environ, {"TMUX_PANE": "%7"}):
+            core.mark_pane(
+                self.config.tools["tmux"],
+                items.from_record(self.round_record(tone="good")),
+            )
+            core.mark_pane(self.config.tools["tmux"], None)
+        calls = (self.log / "tmux").read_text().splitlines()
+        self.assertIn("set -p -t %7 @inbox-tone good", calls)
+        self.assertIn("set -p -t %7 -u @inbox-tone", calls)
 
     def test_a_screen_without_a_label_is_still_marked(self):
         with mock.patch.dict(os.environ, {"TMUX_PANE": "%7"}):

@@ -46,11 +46,12 @@ query($search: String!) {
 }
 """
 
-# Each verdict, strongest first: the screen's heading, and its words in the prompt.
+# Each verdict, strongest first: the screen's heading, its words in the prompt,
+# and how its label reads in the navigator (items.py): a comment is no rejection, but no approval either.
 VERDICTS = {
-    "CHANGES_REQUESTED": ("Changes requested", "a request for changes"),
-    "COMMENTED": ("Commented", "a comment"),
-    "APPROVED": ("Approved", "an approval"),
+    "CHANGES_REQUESTED": ("Changes requested", "a request for changes", "bad"),
+    "COMMENTED": ("Commented", "a comment", "mixed"),
+    "APPROVED": ("Approved", "an approval", "good"),
 }
 # What GitHub shows for a review whose author's account has gone.
 GHOST = "ghost"
@@ -212,7 +213,7 @@ def to_items(
             names = []
         matched = journals(names, number, head, title, body)
         journal = matched[0] if len(matched) == 1 else None
-        heading = VERDICTS[round_[0].state][0]
+        heading, _, tone = VERDICTS[round_[0].state]
         key = f"{repository}#{number}"
         # Without a journal the item offers no session, but it still has a name: the story it names, else the number.
         named = stories(f"{head} {title}")
@@ -238,6 +239,7 @@ def to_items(
             "summary": f"{key} · {', '.join('@' + review.login for review in round_)}",
             "label": f"{heading.lower()} #{number}",
             "icon": "pull-request",
+            "tone": tone,
             "link": node["url"],
             "session": {
                 "checkout": entry["checkout"],

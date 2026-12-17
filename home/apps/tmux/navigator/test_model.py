@@ -29,6 +29,7 @@ def row(
     layout="",
     last="0",
     blocked_agents="",
+    inbox_tone="",
 ):
     fields = [session, group, window, index, name, pane, active, verdict, command]
     rest = [
@@ -43,6 +44,7 @@ def row(
         layout,
         last,
         blocked_agents,
+        inbox_tone,
     ]
     return model.FIELD_SEPARATOR.join(fields + rest)
 
@@ -211,6 +213,11 @@ class ParseTest(unittest.TestCase):
         (window,) = model.parse(text, HOME).sessions[0].windows
         self.assertEqual([p.role for p in window.panes], ["", "issues"])
         self.assertEqual(window.panes[1].label, "issue board")
+
+    def test_an_inbox_screen_carries_the_tone_of_its_label(self):
+        text = row(command="bash", inbox_item="approved #77", inbox_tone="good")
+        (pane,) = model.parse(text, HOME).sessions[0].windows[0].panes
+        self.assertEqual((pane.label, pane.inbox_tone), ("approved #77", "good"))
 
     def test_an_inbox_screen_is_named_by_its_item(self):
         text = row(

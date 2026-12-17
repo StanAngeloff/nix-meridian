@@ -43,6 +43,20 @@ DOT_ON_CYAN = {
     "read": "#3d8e3d",
 }
 
+# An inbox item's label, its words before the number tinted by how they read (Pane.inbox_tone): approved good,
+# commented mixed, changes requested bad. The dots' hues, faint on the dark list, hsl(hue, 20%, 45%),
+# so the words stay near the grey around them; dark on the cyan of the open window, hsl(hue, 100%, 25%).
+TONE_ON_DARK = {
+    "good": "#5c8a5c",
+    "mixed": "#8a775c",
+    "bad": "#8a5c5c",
+}
+TONE_ON_CYAN = {
+    "good": "#008000",
+    "mixed": "#804a00",
+    "bad": "#800000",
+}
+
 POWERLINE_ARROW = "\ue0b0"
 DOT = "●"
 TICK = "✓"  # a branch that ended (agents.py), in the read shade, for the linger time
@@ -369,6 +383,19 @@ class RowPainter:
         fg = FOCUSED_TAB_HERE if here and self.on_cyan else self.secondary_fg
         self.c.put_fitted(x, y, text, width, fg, self.bg)
 
+    def tone(self, x: int, y: int, label: str, tone: str) -> None:
+        """Tints the words of an inbox item's label drawn from x, those before its number, approved of approved #77,
+        by how they read; a label cut short keeps its ellipsis grey."""
+        tones = TONE_ON_CYAN if self.on_cyan else TONE_ON_DARK
+        if tone not in tones or not 0 <= y < self.c.rows:
+            return
+        words = label.rpartition(" #")[0] or label
+        row = self.c.cells[y]
+        for column in range(x, min(x + len(words), self.c.cols)):
+            if row[column][0] == ELLIPSIS:
+                break
+            row[column] = (row[column][0], tones[tone], *row[column][2:])
+
     def asleep(self, x: int, y: int, pane: Pane, here: bool, wake: str) -> None:
         """A pane that sleeps deeply: a moon instead of its dot, its label a shade dimmer,
         and, when given and there is room, when it wakes against the right edge.
@@ -532,6 +559,8 @@ def window_lines(c: Canvas, view: View, window: Window, last: bool) -> list[Line
                 return
             painter.icon(base, y, pane)
             painter.secondary(base + 2, y, pane.label, pane is here)
+            if pane.role == "inbox":
+                painter.tone(base + 2, y, pane.label, pane.inbox_tone)
 
         drawers.append((pane_line, pane.id))
         # A deeply sleeping pane's timers fold into its line, until Space expands the window.

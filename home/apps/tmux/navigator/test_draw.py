@@ -163,6 +163,78 @@ class IconTest(unittest.TestCase):
         self.assertEqual(draw.nerd_font_glyphs(missing).programs, draw.PROGRAM_ICONS)
 
 
+class InboxToneTest(unittest.TestCase):
+    """An inbox item's label tints its words before the number by how they read; the number stays grey."""
+
+    def frame(self, label, tone):
+        screen = Pane(
+            "%9",
+            "bash",
+            "~",
+            role="inbox",
+            inbox_item=label,
+            inbox_icon="pull-request",
+            inbox_tone=tone,
+        )
+        sessions = [
+            Session(
+                "default",
+                [Window("@1", 1, "task", [screen]), Window("@2", 2, "inbox", [screen])],
+            )
+        ]
+        canvas = render(sessions=sessions, cols=36)
+        rows = [y for y in range(canvas.rows) if label in canvas.text(y)]
+        return canvas, rows
+
+    def colours(self, canvas, y, text):
+        x = canvas.text(y).index(text)
+        return {canvas.cells[y][x + i][1] for i in range(len(text))}
+
+    def test_approved_green_commented_orange_changes_requested_red(self):
+        for label, words, tone in (
+            ("approved #77", "approved", "good"),
+            ("commented #77", "commented", "mixed"),
+            ("changes requested #77", "changes requested", "bad"),
+        ):
+            canvas, (on_cyan, on_dark) = self.frame(label, tone)
+            self.assertEqual(
+                self.colours(canvas, on_dark, words), {draw.TONE_ON_DARK[tone]}
+            )
+            self.assertEqual(self.colours(canvas, on_dark, "#77"), {draw.DIM})
+            self.assertEqual(
+                self.colours(canvas, on_cyan, words), {draw.TONE_ON_CYAN[tone]}
+            )
+            self.assertEqual(
+                self.colours(canvas, on_cyan, "#77"), {draw.FOCUSED_TAB_DIM}
+            )
+
+    def test_without_a_tone_the_label_stays_grey(self):
+        canvas, (_, on_dark) = self.frame("review request #78", "")
+        self.assertEqual(
+            self.colours(canvas, on_dark, "review request #78"), {draw.DIM}
+        )
+
+    def test_the_shades_are_the_dots_hues_faint_on_the_list_dark_on_cyan(self):
+        for tone, hue in (("good", 120), ("mixed", 35), ("bad", 0)):
+            self.assertEqual(draw.TONE_ON_DARK[tone], draw.hsl(hue, 20, 45))
+            self.assertEqual(draw.TONE_ON_CYAN[tone], draw.hsl(hue, 100, 25))
+
+    def test_a_cut_label_tints_up_to_the_ellipsis(self):
+        canvas = draw.Canvas(12, 1)
+        painter = draw.RowPainter(
+            canvas, draw.View("@1", "@1", False), Window("@2", 2, "inbox")
+        )
+        label = "changes requested #77"
+        painter.secondary(0, 0, label)
+        painter.tone(0, 0, label, "bad")
+        self.assertTrue(canvas.text(0).rstrip().endswith(draw.ELLIPSIS))
+        x = canvas.text(0).index(draw.ELLIPSIS)
+        self.assertEqual(canvas.cells[0][x][1], painter.secondary_fg)
+        self.assertEqual(
+            {canvas.cells[0][i][1] for i in range(x)}, {draw.TONE_ON_DARK["bad"]}
+        )
+
+
 class PlainGlyphTest(unittest.TestCase):
     def test_the_phone_glyphs_need_no_nerd_font(self):
         panes = [Pane("%7", "nvim", "~"), Pane("%8", "zsh", "~", role="issues")]
