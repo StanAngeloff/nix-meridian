@@ -101,7 +101,7 @@ class KeysTest(unittest.TestCase):
             "sc-4242/finish#3  ⚠ sc-4242/finish#2 and 1 more still open, busy", rows[17]
         )
 
-    def test_the_title_is_a_grey_tab_on_the_border(self):
+    def test_the_title_is_rounded_off_in_grey_on_the_border(self):
         row = screen.Screen(request(state="past")).paint(100, 20).cells[0]
         heading = row[3 : 3 + len("Review requested")]
         self.assertEqual(
@@ -116,8 +116,8 @@ class KeysTest(unittest.TestCase):
     def test_the_frame_draws_the_title_and_the_branches(self):
         canvas = screen.Screen(request(state="past")).paint(100, 20)
         rows = [canvas.text(y) for y in range(20)]
-        # The heading on a tab between half blocks, as tmux draws a pane's title.
-        self.assertTrue(rows[0].startswith("──▐Review requested▌─"))
+        # The heading rounded off on the border, where tmux draws a pane's title.
+        self.assertTrue(rows[0].startswith("──\ue0b6Review requested\ue0b4─"))
         self.assertTrue(rows[3][5:].startswith("Speed up the export"))
         self.assertTrue(rows[16].startswith("   ├─ work  personal"))
         self.assertTrue(rows[17].startswith("   └─ x-review-pr-123"))

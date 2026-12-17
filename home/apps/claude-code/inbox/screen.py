@@ -243,7 +243,7 @@ class Screen:
         c = draw.Canvas(cols, rows, links.load())
         # The window has one pane, so tmux draws no title row above it: the screen draws its own where tmux would.
         heading = self.item.get("heading") or "Inbox"
-        draw.draw_tab_title(c, 0, heading)
+        draw.draw_rounded_title(c, 0, heading)
         width = cols - draw.CONTENT_X - 1
         self.draw_item_row(c, 2)
         y = self.draw_body(c, 3, width)

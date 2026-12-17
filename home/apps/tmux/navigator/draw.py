@@ -769,14 +769,16 @@ def draw_header(
     c.put(x + 1, y, "─" * (c.cols - x - 1), DIMMER)
 
 
-def draw_tab_title(c: Canvas, y: int, text: str) -> None:
+def draw_rounded_title(c: Canvas, y: int, text: str) -> None:
     """A title drawn where tmux draws a pane's in its top border, for a screen whose window has no title row:
-    the border's lead, the text on a grey tab between half blocks, as a session's name is grey, then the border.
+    the border's lead, the text on grey rounded off as a session's name is (HEADER_CAPS), then the border.
+    Not a pane's title tab, whose half blocks it would be taken for.
     """
+    left, right = HEADER_CAPS
     c.put(0, y, "─" * TITLE_LEAD, BORDER)
-    x = c.put(TITLE_LEAD, y, "▐", SESSION_BG)
+    x = c.put(TITLE_LEAD, y, left, SESSION_BG)
     x = c.put_fitted(x, y, text, max(1, c.cols - x - 2), SESSION_FG, SESSION_BG)
-    x = c.put(x, y, "▌", SESSION_BG)
+    x = c.put(x, y, right, SESSION_BG)
     c.put(x, y, "─" * (c.cols - x), BORDER)
 
 
