@@ -23,6 +23,9 @@ CC_WINDOW_NAME = re.compile(
     r"(?P<repository>[^@\s]+)@(?P<session>[^\s\[\]]+)(?:\s*\[(?P<keyword>[^\]]+)\])?"
 )
 
+# Between the title Claude Code gives a pane and the name given to it with prefix T.
+NAME_SEPARATOR = " · "
+
 FIELD_SEPARATOR = "\x1f"
 FIELDS = [
     "session_name",
@@ -46,6 +49,7 @@ FIELDS = [
     "pane_last",
     "@claude-blocked-agents",
     "@inbox-tone",
+    "@pane-name",
 ]
 PANES_FORMAT = FIELD_SEPARATOR.join("#{" + name + "}" for name in FIELDS)
 # A window option: a section header's colour, a name in draw.SECTION_HUES; the section is grey without it.
@@ -120,11 +124,14 @@ class Pane:
     # While Claude Code here sleeps deeply until a timer (agents.deep_sleep): when it wakes, and how many more timers
     # wait after that one, as "18:29 +3"; empty while it is awake.
     asleep: str = ""
+    # The name prefix T gave a Claude Code pane, shown after the title Claude gives it (abilities/tmux.pane-names.conf).
+    name: str = ""
 
     @property
     def label(self) -> str:
         if self.state:
-            return claude_task(self.title)
+            task = claude_task(self.title)
+            return f"{task}{NAME_SEPARATOR}{self.name}" if self.name else task
         if self.role == "issues":
             return "issue board"
         if self.role == "inbox":
@@ -254,6 +261,7 @@ def parse(text: str, home: str) -> Snapshot:
             last,
             blocked_agents,
             inbox_tone,
+            pane_name,
         ) = fields
         pane_windows[pane_id] = window_id
         layouts.setdefault(window_id, window_layout)
@@ -285,6 +293,7 @@ def parse(text: str, home: str) -> Snapshot:
         pane.blocked_agents = frozenset(blocked_agents.split())
         pane.inbox_item, pane.inbox_icon = inbox_item, inbox_icon
         pane.inbox_tone = inbox_tone
+        pane.name = pane_name
         session.windows[-1].panes.append(pane)
     for session in sessions.values():
         for window in session.windows:

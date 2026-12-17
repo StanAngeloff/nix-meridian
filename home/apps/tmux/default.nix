@@ -233,6 +233,9 @@ in
           builtins.readFile ./tmux.conf
         )
       }
+      ${builtins.replaceStrings [ "@home@" ] [ config.home.homeDirectory ] (
+        builtins.readFile ./abilities/tmux.pane-names.conf
+      )}
       ${builtins.replaceStrings
         [ "@tigFloat@" "@tigPath@" "@tigReview@" ]
         [ (pkgs.lib.getExe tigFloat) (pkgs.lib.getExe tigPath) (pkgs.lib.getExe tigReview) ]

@@ -396,6 +396,20 @@ class RowPainter:
                 break
             row[column] = (row[column][0], tones[tone], *row[column][2:])
 
+    def name_given(self, x: int, y: int, label: str, name: str) -> None:
+        """Lightens the name prefix T gave a Claude Code pane, at the end of its label drawn from x,
+        a shade above the title Claude gives it; a label cut short keeps its ellipsis as it was.
+        """
+        if not name or not label.endswith(name) or not 0 <= y < self.c.rows:
+            return
+        fg = FOCUSED_TAB_FG if self.on_cyan else STATUS_FG
+        row = self.c.cells[y]
+        end = min(x + len(label), self.c.cols - 1)
+        for column in range(x + len(label) - len(name), end):
+            if row[column][0] == ELLIPSIS:
+                break
+            row[column] = (row[column][0], fg, *row[column][2:])
+
     def asleep(self, x: int, y: int, pane: Pane, here: bool, wake: str) -> None:
         """A pane that sleeps deeply: a moon instead of its dot, its label a shade dimmer,
         and, when given and there is room, when it wakes against the right edge.
@@ -561,6 +575,8 @@ def window_lines(c: Canvas, view: View, window: Window, last: bool) -> list[Line
             painter.secondary(base + 2, y, pane.label, pane is here)
             if pane.role == "inbox":
                 painter.tone(base + 2, y, pane.label, pane.inbox_tone)
+            if pane.state:
+                painter.name_given(base + 2, y, pane.label, pane.name)
 
         drawers.append((pane_line, pane.id))
         # A deeply sleeping pane's timers fold into its line, until Space expands the window.

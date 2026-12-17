@@ -235,6 +235,58 @@ class InboxToneTest(unittest.TestCase):
         )
 
 
+class PaneNameTest(unittest.TestCase):
+    """The name prefix T gave a Claude Code pane reads a shade lighter than the title Claude gives it."""
+
+    def frame(self, name):
+        pane = Pane("%9", "claude", "~", "✳ sc-75574#17", "read", name=name)
+        other = Pane("%8", "claude", "~", "✳ sc-1#2", "read", name=name)
+        sessions = [
+            Session(
+                "default",
+                [Window("@1", 1, "task", [pane]), Window("@2", 2, "two", [other])],
+            )
+        ]
+        return render(sessions=sessions, cols=36)
+
+    def colours(self, canvas, text):
+        (y,) = [y for y in range(canvas.rows) if text in canvas.text(y)]
+        x = canvas.text(y).index(text)
+        return {canvas.cells[y][x + i][1] for i in range(len(text))}
+
+    def test_the_name_is_lighter_on_the_list_and_darker_on_cyan(self):
+        canvas = self.frame("PR 2")
+        self.assertEqual(self.colours(canvas, "sc-75574#17 · "), {draw.FOCUSED_TAB_DIM})
+        self.assertEqual(self.colours(canvas, "sc-1#2 · "), {draw.DIM})
+        on_cyan, on_dark = [
+            y for y in range(canvas.rows) if canvas.text(y).rstrip().endswith("PR 2")
+        ]
+        x = canvas.text(on_dark).rindex("PR 2")
+        self.assertEqual(
+            {canvas.cells[on_dark][x + i][1] for i in range(4)}, {draw.STATUS_FG}
+        )
+        x = canvas.text(on_cyan).rindex("PR 2")
+        self.assertEqual(
+            {canvas.cells[on_cyan][x + i][1] for i in range(4)}, {draw.FOCUSED_TAB_FG}
+        )
+
+    def test_a_cut_name_lightens_up_to_the_ellipsis(self):
+        canvas = draw.Canvas(20, 1)
+        painter = draw.RowPainter(
+            canvas, draw.View("@1", "@1", False), Window("@2", 2, "two")
+        )
+        label = "sc-75574#17 · PR 2 - build"
+        painter.secondary(0, 0, label)
+        painter.name_given(0, 0, label, "PR 2 - build")
+        x = canvas.text(0).index(draw.ELLIPSIS)
+        self.assertEqual(canvas.cells[0][x][1], painter.secondary_fg)
+        start = label.index("PR 2")
+        self.assertEqual(
+            {canvas.cells[0][i][1] for i in range(start, x)}, {draw.STATUS_FG}
+        )
+        self.assertEqual({canvas.cells[0][i][1] for i in range(start)}, {draw.DIM})
+
+
 class PlainGlyphTest(unittest.TestCase):
     def test_the_phone_glyphs_need_no_nerd_font(self):
         panes = [Pane("%7", "nvim", "~"), Pane("%8", "zsh", "~", role="issues")]
