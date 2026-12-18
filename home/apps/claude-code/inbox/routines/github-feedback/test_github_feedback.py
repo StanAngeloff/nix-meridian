@@ -201,12 +201,12 @@ class JournalTest(unittest.TestCase):
         chore = one(node([APPROVED], head="chore/tidy-logs", title="Tidy the logs"))
         self.assertEqual(
             (chore.details["journal"], chore.session.name),
-            ("chore-tidy-logs", "chore-tidy-logs+finish"),
+            ("chore-tidy-logs", "x-chore-tidy-logs+finish"),
         )
         fix = one(node([APPROVED], number=123, head="hotfix", title="Fix it"))
         self.assertEqual(
-            (fix.details["journal"], fix.details["found_by"]),
-            ("pr-123-hotfix", "the number"),
+            (fix.details["journal"], fix.details["found_by"], fix.session.name),
+            ("pr-123-hotfix", "the number", "x-pr-123-hotfix+finish"),
         )
 
     def test_a_journal_of_two_stories_and_another_of_one_is_two(self):
@@ -251,7 +251,7 @@ class JournalTest(unittest.TestCase):
             repositories=UNLINKED,
         )
         self.assertEqual(item.problem, "")
-        self.assertEqual(item.session.name, "pr-77+finish")
+        self.assertEqual(item.session.name, "x-pr-77+finish")
         self.assertEqual(
             item.session.prompt,
             "/finish acme/webapp#77 has received an approval from @alice."
@@ -284,7 +284,7 @@ class ScreenTest(unittest.TestCase):
                 "key": record["key"],
             },
             "session": {
-                "name": "pr-77+finish",
+                "name": "x-pr-77+finish",
                 "state": "new",
                 "open": [],
                 "prompt": record["session"]["prompt"],

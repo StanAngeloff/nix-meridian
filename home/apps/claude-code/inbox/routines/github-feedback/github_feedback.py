@@ -215,11 +215,15 @@ def to_items(
         journal = matched[0] if len(matched) == 1 else None
         heading, _, tone = VERDICTS[round_[0].state]
         key = f"{repository}#{number}"
-        # Without a journal the item offers no session, but it still has a name: the story it names, else the number.
+        # Without a journal it still has a name: the story the pull request names, else its number.
         named = stories(f"{head} {title}")
         story = (
             journal.story if journal else f"sc-{named[0]}" if named else f"pr-{number}"
         )
+        # A session that is not for a story goes by x-, as Stan names such sessions (x-review-pr-…),
+        # and as a checkout's session-name rule may require: sc- or x- and nothing else.
+        if not story.startswith("sc-"):
+            story = f"x-{story}"
         values = {
             "repository": repository,
             "number": str(number),

@@ -36,7 +36,7 @@ let
           # Ends in a +, a stage after it or not, so every round starts a session of its own (claude-sessions' names.py).
           type = types.strMatching ".*[{][{](story|number)[}][}].*[+]([A-Za-z][A-Za-z0-9_-]*)?";
           example = "{{story}}+finish";
-          description = "The session's name, {{story}} standing for the journal's sc-<id>, else its folder's name, and {{number}} for the pull request's, ending in a + and a stage or not: each round starts a new session, sc-4242/finish, then sc-4242/finish#2 and on.";
+          description = "The session's name, {{story}} standing for the journal's sc-<id>, else x- and its folder's name, or x-pr-<number> without a journal, and {{number}} for the pull request's, ending in a + and a stage or not: each round starts a new session, sc-4242/finish, then sc-4242/finish#2 and on.";
         };
         prompts = mkOption {
           description = "The prompts the session starts with, by whether the pull request's journal was found, {{journal}} standing for the journal's folder name, {{verdict}} for the round in words, and {{repository}}, {{number}} and {{story}} as in the name.";
