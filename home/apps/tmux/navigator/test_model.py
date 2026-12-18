@@ -187,7 +187,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(window.panes[1].label, "tig  ~/repo")
         self.assertEqual(snapshot.active_panes, {"%1"})
 
-    def test_a_claude_pane_shows_its_given_name_after_claudes_title(self):
+    def test_a_claude_pane_shows_its_given_name_before_claudes_title(self):
         text = "\n".join(
             [
                 row(pane="%1", verdict="R", title="✳ sc-75574#17", pane_name="PR 2"),
@@ -195,7 +195,7 @@ class ParseTest(unittest.TestCase):
             ]
         )
         (window,) = model.parse(text, HOME).sessions[0].windows
-        self.assertEqual(window.panes[0].label, "sc-75574#17 · PR 2")
+        self.assertEqual(window.panes[0].label, "PR 2 · sc-75574#17")
         self.assertEqual(window.panes[1].label, "tig  ~")
 
     def test_a_pane_knows_the_agents_whose_prompts_wait(self):

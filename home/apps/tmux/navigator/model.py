@@ -23,7 +23,7 @@ CC_WINDOW_NAME = re.compile(
     r"(?P<repository>[^@\s]+)@(?P<session>[^\s\[\]]+)(?:\s*\[(?P<keyword>[^\]]+)\])?"
 )
 
-# Between the title Claude Code gives a pane and the name given to it with prefix T.
+# Between the name given to a Claude Code pane with prefix T and the title Claude Code gives it.
 NAME_SEPARATOR = " · "
 
 FIELD_SEPARATOR = "\x1f"
@@ -124,14 +124,14 @@ class Pane:
     # While Claude Code here sleeps deeply until a timer (agents.deep_sleep): when it wakes, and how many more timers
     # wait after that one, as "18:29 +3"; empty while it is awake.
     asleep: str = ""
-    # The name prefix T gave a Claude Code pane, shown after the title Claude gives it (abilities/tmux.pane-names.conf).
+    # The name prefix T gave a Claude Code pane, shown before the title Claude gives it (abilities/tmux.pane-names.conf).
     name: str = ""
 
     @property
     def label(self) -> str:
         if self.state:
             task = claude_task(self.title)
-            return f"{task}{NAME_SEPARATOR}{self.name}" if self.name else task
+            return f"{self.name}{NAME_SEPARATOR}{task}" if self.name else task
         if self.role == "issues":
             return "issue board"
         if self.role == "inbox":
