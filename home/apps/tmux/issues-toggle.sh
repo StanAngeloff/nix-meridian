@@ -23,7 +23,8 @@ fi
 
 # cc names a window <repository>@<session>[<keyword>] (claude-code/initialize.zsh), and a rename by hand may add " [keyword]".
 # The board finds the journal from the session part, and shows every journal when none matches.
-board_command=(@issuesBoard@ "$board_script_path" board)
+# --tmux: the board leaves its journal's header to its pane's title, which it sets to the journal it shows.
+board_command=(@issuesBoard@ "$board_script_path" board --tmux)
 window_name=$(tmux display-message -p -t "$window_id" '#{window_name}')
 if [[ "$window_name" == *@* ]]; then
 	window_session="${window_name#*@}"
